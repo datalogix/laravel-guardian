@@ -6,9 +6,10 @@ use Datalogix\Guardian\Framework\FrameworkResolver;
 use Datalogix\Guardian\Framework\Livewire\LivewireAdapter;
 use Datalogix\Guardian\Framework\Livewire\LivewireServiceProvider;
 use Datalogix\Guardian\Http\Middleware\Authenticate;
+use Datalogix\Guardian\Http\Middleware\AuthenticateSession;
 use Datalogix\Guardian\Http\Middleware\DispatchServingGuardianEvent;
 use Datalogix\Guardian\Http\Middleware\SetUpFortress;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
@@ -48,6 +49,12 @@ class LivewireServiceProviderTest extends TestCase
         $this->assertContains('guardian:clear-cached-components', $commands);
     }
 
+    public function test_optimize_caches_the_components_and_optimize_clear_clears_them(): void
+    {
+        $this->assertSame('guardian:cache-components', ServiceProvider::$optimizeCommands['guardian-components'] ?? null);
+        $this->assertSame('guardian:clear-cached-components', ServiceProvider::$optimizeClearCommands['guardian-components'] ?? null);
+    }
+
     public function test_its_config_defaults_are_merged_under_guardian_livewire(): void
     {
         $this->assertArrayHasKey('cache_path', config('guardian.livewire'));
@@ -59,6 +66,7 @@ class LivewireServiceProviderTest extends TestCase
         $persistent = Livewire::getPersistentMiddleware();
 
         $this->assertContains(Authenticate::class, $persistent);
+        $this->assertContains(AuthenticateSession::class, $persistent);
         $this->assertContains(DispatchServingGuardianEvent::class, $persistent);
         $this->assertContains(SetUpFortress::class, $persistent);
     }

@@ -26,6 +26,7 @@ export default function ConfirmPassword({ status, endpoints }: Props) {
             description={t('This is a secure area. Please confirm your password before continuing.')}
             status={status}
         >
+
             <form className="space-y-4" onSubmit={submit}>
                 <Field
                     name="password"

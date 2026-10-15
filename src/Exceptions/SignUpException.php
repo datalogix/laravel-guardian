@@ -19,10 +19,13 @@ class SignUpException extends ValidationException
         return static::withMessages(['login' => [__('auth.failed')]]);
     }
 
-    public static function emailAlreadyExists(): static
+    /**
+     * Under `email` for the e-mail when the login is another field, like a username: the form has one for each.
+     */
+    public static function alreadyTaken(string $field, string $attribute): static
     {
         return static::withMessages([
-            'login' => [__('validation.unique', ['attribute' => 'email'])],
+            $field => [__('validation.unique', ['attribute' => $attribute])],
         ]);
     }
 

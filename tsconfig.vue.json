@@ -3,5 +3,9 @@
     "compilerOptions": {
         "jsx": "preserve"
     },
-    "include": ["src/Framework/Inertia/resources/js/vue/**/*.ts", "src/Framework/Inertia/resources/js/vue/**/*.vue"]
+    "include": [
+        "src/Framework/Inertia/resources/js/vue/**/*.ts",
+        "src/Framework/Inertia/resources/js/vue/**/*.vue",
+        "types/*.d.ts"
+    ]
 }

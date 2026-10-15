@@ -22,6 +22,11 @@ class LoginException extends ValidationException
         return static::withMessages(['login' => [$message]]);
     }
 
+    public static function accountPaused(int $seconds): static
+    {
+        return static::rateLimitedMessage('login', $seconds, 'Too many failed attempts on this account. Please try again in :minutes minutes.');
+    }
+
     public static function rateLimited(int $seconds): static
     {
         return static::rateLimitedMessage('login', $seconds, 'auth.throttle');

@@ -5,7 +5,7 @@ namespace Datalogix\Guardian\Tests\Feature\Actions\Concerns;
 use Datalogix\Guardian\Actions\Concerns\HasRateLimiter;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
@@ -191,17 +191,6 @@ class HasRateLimiterTest extends TestCase
         $admins = $harness->throttle('someone@example.com');
 
         $this->assertNotSame($customers, $admins);
-    }
-
-    public function test_a_fortress_scopes_its_own_throttle_keys_to_itself(): void
-    {
-        // Two-factor challenges are throttled by the fortress, whichever is current.
-        $key = fn (Fortress $fortress) => (new \ReflectionMethod($fortress, 'throttleKey'))->invoke($fortress, 'someone');
-
-        Guardian::setCurrentFortress(Fortress::make()->basic('other'));
-
-        $this->assertSame($key(Fortress::make()->basic('one')), $key(Fortress::make()->basic('one')));
-        $this->assertNotSame($key(Fortress::make()->basic('one')), $key(Fortress::make()->basic('two')));
     }
 
     public function test_the_attempts_are_counted_on_the_configured_cache_store(): void

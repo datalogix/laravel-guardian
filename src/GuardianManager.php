@@ -3,26 +3,38 @@
 namespace Datalogix\Guardian;
 
 use Closure;
-use Datalogix\Guardian\Enums\AuthFlowResult;
+use Datalogix\Guardian\Contracts\AccountEventType;
+use Datalogix\Guardian\Contracts\Identifier;
+use Datalogix\Guardian\Enums\Framework;
 use Datalogix\Guardian\Events\FortressBootCompleted;
 use Datalogix\Guardian\Events\FortressBootFailed;
 use Datalogix\Guardian\Events\FortressBootStarting;
 use Datalogix\Guardian\Events\ServingGuardian;
+use Datalogix\Guardian\Framework\FrameworkResolver;
+use Datalogix\Guardian\Framework\Inertia\PageTranslations;
+use Datalogix\Guardian\Support\AuthenticationFlowResult;
+use Datalogix\Guardian\Support\EventTypes;
+use Datalogix\Guardian\Support\Identifiers;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Traits\ForwardsCalls;
+use Illuminate\Support\Traits\Macroable;
 use Throwable;
 
+/**
+ * @mixin Fortress
+ */
 class GuardianManager
 {
     use ForwardsCalls;
+    use Macroable {
+        __call as macroCall;
+    }
 
     protected ?Fortress $currentFortress = null;
 
     protected ?string $currentDomain = null;
 
     protected bool $isCurrentFortressBooted = false;
-
-    protected bool $isServing = false;
 
     public function registerFortress(Fortress $fortress): void
     {
@@ -79,7 +91,6 @@ class GuardianManager
     {
         $this->resetCurrentFortress();
         $this->resetCurrentDomain();
-        $this->isServing = false;
 
         return $this;
     }
@@ -126,9 +137,54 @@ class GuardianManager
         }
     }
 
-    public function isServing(): bool
+    /**
+     * @param  class-string<AccountEventType>  ...$enums
+     */
+    public function registerAccountEvents(string ...$enums): void
     {
-        return $this->isServing;
+        app(EventTypes::class)->addAccountEvents(...$enums);
+    }
+
+    /**
+     * What users can sign in with, besides the `IdentifierKey` of Guardian: `identifierKey('cpf')` finds them by value.
+     *
+     * @param  class-string<Identifier>  ...$enums
+     */
+    public function registerIdentifiers(string ...$enums): void
+    {
+        app(Identifiers::class)->add(...$enums);
+    }
+
+    /**
+     * How the account event of a sign-in tells the method of a plugin: `$describe` gets its details, like the `provider`.
+     *
+     * @param  Closure(array<string, mixed>): string  $describe
+     */
+    public function registerSignInMethod(string $method, Closure $describe): void
+    {
+        app(EventTypes::class)->addSignInMethod($method, $describe);
+    }
+
+    /**
+     * The classes showing pages with a front-end, for the features of a plugin or in place of the bundled ones.
+     *
+     * @param  array<string, class-string>  $pages  Page name => Livewire component or Inertia page controller.
+     */
+    public function registerPages(Framework|string $framework, array $pages): void
+    {
+        $framework = $framework instanceof Framework ? $framework : Framework::from($framework);
+
+        app(FrameworkResolver::class)->adapter($framework)->addPages($pages);
+    }
+
+    /**
+     * The lines the Inertia pages of a plugin or of the application translate with t().
+     *
+     * @param  string|array<int, string>  $lines  A JSON file of lines, or the lines.
+     */
+    public function registerPageLines(string|array $lines): void
+    {
+        app(PageTranslations::class)->addLines($lines);
     }
 
     public function serving(Closure $callback): void
@@ -136,23 +192,21 @@ class GuardianManager
         Event::listen(ServingGuardian::class, $callback);
     }
 
-    public function setServingStatus(bool $condition = true): void
+    public function respondToAuthenticationFlow(AuthenticationFlowResult $result, string $defaultResponseClass): mixed
     {
-        $this->isServing = $condition;
-    }
+        if ($result->isAuthenticated()) {
+            return app($defaultResponseClass);
+        }
 
-    public function respondToAuthFlow(AuthFlowResult $result, string $defaultResponseClass): mixed
-    {
-        return match ($result) {
-            AuthFlowResult::ChallengeRequired => app(Guardian::getTwoFactorChallengeFeature()->getResponse()),
-            AuthFlowResult::OAuthRegistrationRequired => app(Guardian::getOAuthCompleteRegistrationFeature()->getResponse()),
-            AuthFlowResult::SetupRequired => app(Guardian::getTwoFactorSetupFeature()->getResponse()),
-            AuthFlowResult::Authenticated => app($defaultResponseClass),
-        };
+        return app($this->getAuthenticationStep($result->step)->response());
     }
 
     public function __call($method, $parameters)
     {
+        if (static::hasMacro($method)) {
+            return $this->macroCall($method, $parameters);
+        }
+
         return $this->forwardCallTo(
             $this->getCurrentOrDefaultFortress(),
             $method,

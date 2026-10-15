@@ -8,16 +8,39 @@ use Datalogix\Guardian\Actions\ResetPassword;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
 use Datalogix\Guardian\Http\Middleware\AuthenticateSession;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Route;
 
 class AuthenticateSessionTest extends TestCase
 {
+    /**
+     * Same guard: only the fortress given to the middleware tells whose session checks run.
+     */
+    protected function withAdmin(): array
+    {
+        return [
+            Fortress::make()->basic(),
+            Fortress::make()->admin()->sessionCheck('name', fn ($user) => $user->name !== 'Blocked'),
+        ];
+    }
+
+    /**
+     * A route of the application, outside any fortress, checked as one of the admin fortress.
+     */
+    protected function applicationRoute(): string
+    {
+        Route::middleware(['web', Guardian::getFortress('admin')->getAuthenticateSessionMiddleware()])
+            ->get('dashboard', fn () => Guardian::getCurrentFortress()?->getId());
+
+        return '/dashboard';
+    }
+
     protected function signedInUser()
     {
         $user = $this->createUser(['password' => Hash::make('old-password')]);
@@ -102,23 +125,25 @@ class AuthenticateSessionTest extends TestCase
         $this->assertSame($user->getAuthPassword(), session('password_hash_legacy'));
     }
 
-    protected function withTwoFactor(): array
+    #[WithFortresses('withAdmin')]
+    public function test_a_route_of_the_application_runs_the_checks_of_the_fortress_it_names(): void
     {
-        return [Fortress::make()->basic()->twoFactor(rememberOnDevice: true)];
+        $route = $this->applicationRoute();
+        $previous = Guardian::getCurrentFortress();
+        $this->actingAs($this->createUser(['name' => 'Ana']));
+
+        $this->get($route)->assertOk()->assertSee('admin');
+        $this->assertSame($previous, Guardian::getCurrentFortress());
+
+        $this->actingAs($this->createUser(['name' => 'Blocked']));
+
+        $this->get($route)->assertRedirect(Guardian::getFortress('admin')->getLoginFeature()->getUrl());
+        $this->assertGuest();
     }
 
-    #[WithFortresses('withTwoFactor')]
-    public function test_resetting_the_password_signs_the_session_out_of_the_two_factor_setup_too(): void
+    #[WithFortresses('withAdmin')]
+    public function test_a_guest_passes_through(): void
     {
-        // The setup route cannot carry the auth middleware: it also serves a user still signing in.
-        $user = $this->signedInUser();
-        Auth::forgetGuards();
-        $this->get(Guardian::getTwoFactorSetupFeature()->getUrl())->assertOk();
-
-        $this->resetThePasswordOf($user);
-        Auth::forgetGuards();
-
-        $this->get(Guardian::getTwoFactorSetupFeature()->getUrl())->assertRedirect(Guardian::getLoginFeature()->getUrl());
-        $this->assertGuest();
+        $this->get($this->applicationRoute())->assertOk();
     }
 }

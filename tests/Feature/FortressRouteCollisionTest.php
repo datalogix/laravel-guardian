@@ -5,7 +5,8 @@ namespace Datalogix\Guardian\Tests\Feature;
 use Datalogix\Guardian\Exceptions\FortressRouteCollisionException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\FortressRegistry;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Illuminate\Http\Request;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Route;
 
@@ -51,6 +52,17 @@ class FortressRouteCollisionTest extends TestCase
         );
 
         $this->assertTrue(Route::has('guardian.customer.auth.login'));
+    }
+
+    public function test_a_fortress_on_a_domain_is_reached_before_one_on_every_domain(): void
+    {
+        $this->loadRoutesOf(
+            Fortress::make()->basic(),
+            Fortress::make()->basic('customer')->domain('customer.example.com'),
+        );
+
+        $this->assertSame('guardian.customer.auth.login', Route::getRoutes()->match(Request::create('http://customer.example.com/login'))->getName());
+        $this->assertSame('auth.login', Route::getRoutes()->match(Request::create('http://app.example.com/login'))->getName());
     }
 
     public function test_a_route_of_the_application_given_to_a_fortress_counts_too(): void

@@ -5,11 +5,11 @@ namespace Datalogix\Guardian\Tests\Feature;
 use Datalogix\Guardian\Enums\Framework;
 use Datalogix\Guardian\Enums\IdentifierKey;
 use Datalogix\Guardian\Exceptions\FortressIdException;
+use Datalogix\Guardian\Exceptions\UnsupportedAuthGuardException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Livewire\Layout;
-use Datalogix\Guardian\Tests\Fixtures\User;
-use Datalogix\Guardian\Tests\TestCase;
-use InvalidArgumentException;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\User;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 
 class FortressTest extends TestCase
 {
@@ -46,6 +46,13 @@ class FortressTest extends TestCase
 
         $this->assertSame('panel', $fortress->getId());
         $this->assertSame('admin', $fortress->getPath());
+    }
+
+    public function test_a_path_chosen_before_a_preset_is_kept(): void
+    {
+        $this->assertSame('backoffice', Fortress::make()->path('backoffice')->admin()->getPath());
+        $this->assertSame('', Fortress::make()->path('')->admin()->getPath());
+        $this->assertSame('backoffice', Fortress::make()->admin()->path('backoffice')->getPath());
     }
 
     public function test_the_presets_give_their_ids(): void
@@ -117,8 +124,8 @@ class FortressTest extends TestCase
 
     public function test_guard_name_cannot_exceed_max_length(): void
     {
-        $this->expectException(FortressIdException::class);
-        $this->expectExceptionMessage(FortressIdException::guardTooLong(str_repeat('a', 21), 20)->getMessage());
+        $this->expectException(UnsupportedAuthGuardException::class);
+        $this->expectExceptionMessage(UnsupportedAuthGuardException::nameTooLong(str_repeat('a', 21), 20)->getMessage());
 
         Fortress::make()->guard(str_repeat('a', 21));
     }
@@ -156,7 +163,7 @@ class FortressTest extends TestCase
 
     public function test_identifier_key_can_be_set_from_the_enum_or_a_string(): void
     {
-        $this->assertSame(IdentifierKey::CPF, Fortress::make()->identifierKey(IdentifierKey::CPF)->getIdentifierKey());
+        $this->assertSame(IdentifierKey::Login, Fortress::make()->identifierKey(IdentifierKey::Login)->getIdentifierKey());
         $this->assertSame(IdentifierKey::Username, Fortress::make()->identifierKey('username')->getIdentifierKey());
     }
 
@@ -191,6 +198,19 @@ class FortressTest extends TestCase
 
         $this->assertSame(Layout::Simple->value, $fortress->getLayoutForPage('login'));
         $this->assertSame(Layout::Split->value, $fortress->getLayoutForPage('sign-up'));
+    }
+
+    public function test_the_account_pages_get_the_account_layout_once_signed_in(): void
+    {
+        $fortress = Fortress::make()->layout(Layout::Split)->signedInLayout('layouts.app');
+
+        $this->assertSame('layouts.app', $fortress->getLayoutForPage('update-password'));
+        $this->assertSame(Layout::Split->value, $fortress->getLayoutForPage('update-password', signedIn: false));
+        $this->assertSame(Layout::Split->value, $fortress->getLayoutForPage('login'));
+
+        $fortress->layoutForPage('update-password', Layout::Simple);
+
+        $this->assertSame(Layout::Simple->value, $fortress->getLayoutForPage('update-password'));
     }
 
     public function test_database_transactions_are_enabled_by_default(): void
@@ -282,20 +302,25 @@ class FortressTest extends TestCase
         $this->assertSame('guardian.secondary.auth.login', $secondary->generateRouteName('auth.login'));
     }
 
-    public function test_oauth_provider_names_cannot_exceed_the_column_length(): void
+    public function test_a_preset_keeps_what_was_configured_before_it(): void
     {
-        $provider = str_repeat('a', Fortress::MAX_OAUTH_PROVIDER_LENGTH + 1);
+        $fortress = Fortress::make()->id('shop')->default()->login(routeSlug: 'sign-in')->product();
 
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("OAuth provider [{$provider}] is longer than");
-
-        Fortress::make()->oauth(providers: [$provider]);
+        $this->assertTrue($fortress->isDefault());
+        $this->assertSame('/sign-in', $fortress->getLoginFeature()->getRouteSlug());
     }
 
-    public function test_oauth_provider_names_up_to_the_column_length_are_accepted(): void
+    public function test_the_signed_in_layout_is_kept_by_its_name(): void
     {
-        $provider = str_repeat('a', Fortress::MAX_OAUTH_PROVIDER_LENGTH);
+        $this->assertNull(Fortress::make()->getSignedInLayout());
+        $this->assertSame(Layout::Split->value, Fortress::make()->signedInLayout(Layout::Split)->getSignedInLayout());
+    }
 
-        $this->assertSame([$provider], Fortress::make()->oauth(providers: [$provider])->getOAuthProviders());
+    public function test_a_page_no_feature_shows_keeps_the_sign_in_layout(): void
+    {
+        $fortress = Fortress::make()->basic()->layout(Layout::Split)->signedInLayout('layouts.app');
+
+        $this->assertFalse($fortress->usesSignedInLayout('unknown-page'));
+        $this->assertSame(Layout::Split->value, $fortress->getLayoutForPage('unknown-page'));
     }
 }

@@ -10,7 +10,7 @@ class ComponentCache
 {
     public function path(Fortress $fortress): string
     {
-        return (config('guardian.livewire.cache_path') ?? base_path('bootstrap/cache/guardian')).DIRECTORY_SEPARATOR."{$fortress->getId()}.php";
+        return config('guardian.livewire.cache_path').DIRECTORY_SEPARATOR."{$fortress->getId()}.php";
     }
 
     /**

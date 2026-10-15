@@ -4,7 +4,7 @@ namespace Datalogix\Guardian\Tests\Feature\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Actions\ForgotPassword as ForgotPasswordAction;
 use Datalogix\Guardian\Framework\Livewire\Pages\ForgotPassword;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;

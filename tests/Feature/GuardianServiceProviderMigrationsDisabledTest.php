@@ -3,15 +3,16 @@
 namespace Datalogix\Guardian\Tests\Feature;
 
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Tests\TestCase;
-use PHPUnit\Framework\Attributes\Group;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 
-#[Group('socialite')]
 class GuardianServiceProviderMigrationsDisabledTest extends TestCase
 {
     protected function fortresses(): array
     {
-        return [Fortress::make()->basic()->twoFactor(rememberOnDevice: true)->emailVerification()->oauth(providers: ['github'])];
+        return [
+            Fortress::make()->basic()
+                ->migration(dirname(__DIR__).'/Fixtures/migrations/2026_01_01_100001_add_nickname_column_to_users_table.php'),
+        ];
     }
 
     protected function getEnvironmentSetUp($app): void
@@ -25,8 +26,6 @@ class GuardianServiceProviderMigrationsDisabledTest extends TestCase
     {
         $paths = implode('|', $this->app->make('migrator')->paths());
 
-        $this->assertStringNotContainsString('add_two_factor_columns_to_users_table', $paths);
-        $this->assertStringNotContainsString('create_two_factor_trusted_devices_table', $paths);
-        $this->assertStringNotContainsString('create_oauth_identities_table', $paths);
+        $this->assertStringNotContainsString('add_nickname_column_to_users_table', $paths);
     }
 }

@@ -11,10 +11,11 @@ use Datalogix\Guardian\Http\Responses\LoginResponse;
 use Datalogix\Guardian\Http\Responses\LogoutResponse;
 use Datalogix\Guardian\Http\Responses\PasswordConfirmationResponse;
 use Datalogix\Guardian\Http\Responses\ResetPasswordResponse;
+use Datalogix\Guardian\Http\Responses\SignUpResponse;
 use Datalogix\Guardian\Response\Notifier;
 use Datalogix\Guardian\Response\Redirector;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
 
@@ -51,6 +52,16 @@ class ResponsesTest extends TestCase
         $response = (new LoginResponse)->toResponse(request());
 
         $this->assertSame('http://localhost/reports', $response->getTargetUrl());
+    }
+
+    #[WithFortresses('withHome')]
+    public function test_signing_up_goes_to_the_home_of_the_fortress(): void
+    {
+        $this->actingAs($this->createUser());
+
+        $response = (new SignUpResponse)->toResponse(request());
+
+        $this->assertSame('http://localhost/dashboard', $response->getTargetUrl());
     }
 
     public function test_redirector_defaults_to_the_fortress_url(): void

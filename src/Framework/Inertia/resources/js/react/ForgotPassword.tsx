@@ -3,21 +3,19 @@ import type { FormEvent } from 'react'
 import AuthLayout from './components/AuthLayout'
 import Button from './components/Button'
 import Field from './components/Field'
-import { identifierField } from './components/identifier'
-import type { IdentifierKey } from './components/types'
+import type { IdentifierField } from './components/types'
 import { useTranslator } from './components/translate'
 
 interface Props {
-    identifierKey: IdentifierKey
+    identifier: IdentifierField
     loginUrl: string | null
     status: string | null
     endpoints: { submit: string }
 }
 
-export default function ForgotPassword({ identifierKey, loginUrl, status, endpoints }: Props) {
+export default function ForgotPassword({ identifier, loginUrl, status, endpoints }: Props) {
     const t = useTranslator()
 
-    const identifier = identifierField(identifierKey, t)
     const { data, setData, post, processing, errors } = useForm({ login: '' })
 
     function submit(event: FormEvent) {
@@ -28,7 +26,7 @@ export default function ForgotPassword({ identifierKey, loginUrl, status, endpoi
     return (
         <AuthLayout
             title={t('Forgot your password?')}
-            description={`Enter your ${identifier.label} and we'll send you a password reset link.`}
+            description={identifier.forgotPasswordDescription}
             status={status}
             footer={
                 loginUrl && (

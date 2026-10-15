@@ -10,23 +10,21 @@ use Datalogix\Guardian\Exceptions\IdentifierColumnConfigurationException;
 use Datalogix\Guardian\Exceptions\MultipleDefaultFortressesException;
 use Datalogix\Guardian\Exceptions\NoDefaultFortressSetException;
 use Datalogix\Guardian\Exceptions\NoFortressRegisteredException;
-use Datalogix\Guardian\Exceptions\OAuthConfigurationException;
-use Datalogix\Guardian\Exceptions\OAuthProviderNotConfiguredException;
+use Datalogix\Guardian\Exceptions\UnsupportedAuthGuardException;
 use Datalogix\Guardian\Http\Middleware\SetUpFortress;
-use Datalogix\Guardian\Support\Auth\FrameworkVerificationListener;
+use Datalogix\Guardian\Support\FrameworkVerificationListener;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
-use Laravel\Socialite\Facades\Socialite;
 use Throwable;
 
 class FortressRegistry
 {
-    protected array $fortress = [];
+    protected array $fortresses = [];
 
-    public ?Fortress $defaultFortress = null;
+    protected ?Fortress $defaultFortress = null;
 
     /**
      * @var array<string, string> "METHOD domain/uri" => fortress id
@@ -60,11 +58,11 @@ class FortressRegistry
 
     public function register(Fortress $fortress): void
     {
-        if (isset($this->fortress[$fortress->getId()])) {
+        if (isset($this->fortresses[$fortress->getId()])) {
             throw FortressIdException::duplicateInRegistry($fortress->getId());
         }
 
-        $this->fortress[$fortress->getId()] = $fortress;
+        $this->fortresses[$fortress->getId()] = $fortress;
 
         $fortress->register();
 
@@ -74,6 +72,8 @@ class FortressRegistry
 
         $this->resetDefaultFortress();
 
+        // 'guardian' is scoped: each request and job builds a new manager, which starts on the default,
+        // so getCurrentFortress() is not null outside the fortresses' routes either.
         if (app()->resolved('guardian')) {
             app('guardian')->setCurrentFortress($fortress);
         }
@@ -88,7 +88,7 @@ class FortressRegistry
 
     public function reset(): void
     {
-        $this->fortress = [];
+        $this->fortresses = [];
         $this->resetDefaultFortress();
     }
 
@@ -101,19 +101,22 @@ class FortressRegistry
         );
     }
 
+    /**
+     * The default without an id. An id nobody registered fails: a mistyped one must not act on the default.
+     */
     public function get(?string $id = null, bool $isStrict = true): Fortress
     {
-        return $this->find($id, $isStrict) ?? $this->getDefault();
-    }
-
-    protected function find(?string $id = null, bool $isStrict = true): ?Fortress
-    {
         if ($id === null) {
-            return null;
+            return $this->getDefault();
         }
 
+        return $this->find($id, $isStrict) ?? throw FortressIdException::unknown($id);
+    }
+
+    protected function find(string $id, bool $isStrict = true): ?Fortress
+    {
         if ($isStrict) {
-            return $this->fortress[$id] ?? null;
+            return $this->fortresses[$id] ?? null;
         }
 
         $normalize = fn (string $fortressId): string => Str::of($fortressId)->lower()->replace(['-', '_'], '')->toString();
@@ -128,12 +131,12 @@ class FortressRegistry
 
     public function all(): array
     {
-        return $this->fortress;
+        return $this->fortresses;
     }
 
     public function validate(): void
     {
-        if (count($this->fortress) === 0) {
+        if (count($this->fortresses) === 0) {
             throw NoFortressRegisteredException::make();
         }
 
@@ -152,9 +155,11 @@ class FortressRegistry
 
         $this->validateFrameworkConfiguration();
         $this->validateEmailVerificationConfiguration();
-        $this->validateOAuthDependencies();
-        $this->validateOAuthProviderConfiguration();
         $this->validateVerificationOfNewUsers();
+
+        foreach ($this->all() as $fortress) {
+            $fortress->validatePlugins();
+        }
 
         if ($this->shouldValidateSchema()) {
             $this->validateIdentifierColumnConfiguration();
@@ -193,14 +198,15 @@ class FortressRegistry
         }
 
         foreach ($this->all() as $fortress) {
-            $createsUsers = $fortress->getSignUpFeature()->hasFeature()
-                || ($fortress->getOAuthFeature()->hasFeature() && $fortress->shouldCreateOAuthUserIfMissing());
-
-            if (! $createsUsers || $fortress->getEmailVerificationVerifyFeature()->hasFeature()) {
+            if (! $fortress->createsUsers() || $fortress->getEmailVerificationVerifyFeature()->hasFeature()) {
                 continue;
             }
 
-            $modelClass = $fortress->authModelClass();
+            try {
+                $modelClass = $fortress->authModelClass();
+            } catch (UnsupportedAuthGuardException) {
+                continue;
+            }
 
             if (is_subclass_of($modelClass, MustVerifyEmail::class)) {
                 throw EmailVerificationConfigurationException::missingVerifyRouteForNewUsers($fortress->getId(), $modelClass);
@@ -208,47 +214,19 @@ class FortressRegistry
         }
     }
 
-    protected function validateOAuthDependencies(): void
-    {
-        foreach ($this->all() as $fortress) {
-            if ($fortress->getOAuthFeature()->hasFeature() && ! $this->socialiteIsInstalled()) {
-                throw OAuthConfigurationException::socialiteNotInstalled($fortress->getId());
-            }
-        }
-    }
-
-    protected function socialiteIsInstalled(): bool
-    {
-        return class_exists(Socialite::class);
-    }
-
-    protected function validateOAuthProviderConfiguration(): void
-    {
-        foreach ($this->all() as $fortress) {
-            if (! $fortress->getOAuthFeature()->hasFeature()) {
-                continue;
-            }
-
-            foreach ($fortress->getOAuthProviders() as $provider) {
-                $hasId = config("services.{$provider}.client_id") || config("services.{$provider}.key");
-                $hasSecret = config("services.{$provider}.client_secret") || config("services.{$provider}.secret");
-
-                if (! $hasId || ! $hasSecret) {
-                    throw OAuthProviderNotConfiguredException::make($fortress->getId(), $provider);
-                }
-            }
-        }
-    }
-
     protected function validateIdentifierColumnConfiguration(): void
     {
         foreach ($this->all() as $fortress) {
-            $modelClass = $fortress->authModelClass();
+            try {
+                $modelClass = $fortress->authModelClass();
+            } catch (UnsupportedAuthGuardException) {
+                continue;
+            }
+
             $identifierKey = $fortress->getIdentifierKey();
             $model = new $modelClass;
             $connection = Schema::connection($model->getConnectionName());
 
-            // Nothing to check before migrating, or without a database (a build).
             try {
                 if (! $connection->hasTable($model->getTable())) {
                     continue;
@@ -262,29 +240,19 @@ class FortressRegistry
             }
 
             if ($identifierKey !== IdentifierKey::Email
-                && $this->fortressNeedsEmailColumn($fortress)
+                && $fortress->sendsEmails()
                 && ! $connection->hasColumn($model->getTable(), 'email')) {
                 throw IdentifierColumnConfigurationException::missingEmailColumn($fortress->getId(), $modelClass);
             }
         }
     }
 
-    protected function fortressNeedsEmailColumn(Fortress $fortress): bool
-    {
-        return $fortress->getSignUpFeature()->hasFeature()
-            || $fortress->getOAuthFeature()->hasFeature()
-            || $fortress->getForgotPasswordFeature()->hasFeature()
-            || $fortress->getResetPasswordFeature()->hasFeature()
-            || $fortress->isEmailVerificationRequired();
-    }
-
     protected function validateFrameworkConfiguration(): void
     {
         foreach ($this->all() as $fortress) {
-            $fortress->getFrameworkAdapter();
-
+            // A page's default route action is the framework's component: resolving it fails here, not on
+            // a request, when the framework's package is not installed.
             foreach ($fortress->getFeatures() as $feature) {
-                // Throws when the framework package of a bundled page is missing.
                 $feature->getRouteAction();
             }
 

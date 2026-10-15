@@ -2,13 +2,14 @@
 
 namespace Datalogix\Guardian\Tests\Feature\Actions;
 
+use Datalogix\Guardian\Actions\ForgotPassword;
 use Datalogix\Guardian\Actions\Login;
-use Datalogix\Guardian\Enums\AuthFlowResult;
 use Datalogix\Guardian\Exceptions\LoginException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\Fixtures\BareGuard;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\Guardian\Support\AuthenticationFlowResult;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\BareGuard;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\Events\Attempting;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Validated;
@@ -26,7 +27,7 @@ class LoginActionTest extends TestCase
 
         $result = app(Login::class)(['login' => $user->email, 'password' => 'correct-password']);
 
-        $this->assertSame(AuthFlowResult::Authenticated, $result);
+        $this->assertEquals(AuthenticationFlowResult::authenticated(), $result);
         $this->assertTrue(Guardian::isAuthenticated());
         $this->assertTrue(Guardian::user()->is($user));
     }
@@ -107,6 +108,31 @@ class LoginActionTest extends TestCase
 
             throw $exception;
         }
+    }
+
+    public function test_one_address_cannot_try_a_password_on_many_logins(): void
+    {
+        $maxAttempts = Guardian::getLoginFeature()->getMaxAttempts();
+
+        for ($i = 0; $i < $maxAttempts * ForgotPassword::IP_ATTEMPTS_MULTIPLIER; $i++) {
+            try {
+                app(Login::class)(['login' => "user{$i}@example.com", 'password' => 'Summer2026!']);
+            } catch (LoginException $exception) {
+                $this->assertSame(LoginException::invalid()->getMessage(), $exception->getMessage());
+            }
+        }
+
+        $this->expectRateLimitedBy(LoginException::class);
+
+        app(Login::class)(['login' => 'another@example.com', 'password' => 'Summer2026!']);
+    }
+
+    public function test_missing_fields_count_as_empty(): void
+    {
+        $this->expectException(LoginException::class);
+        $this->expectExceptionMessage(LoginException::invalid()->getMessage());
+
+        app(Login::class)([]);
     }
 
     public function test_successful_login_clears_the_rate_limiter(): void

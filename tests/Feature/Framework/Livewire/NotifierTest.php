@@ -3,7 +3,7 @@
 namespace Datalogix\Guardian\Tests\Feature\Framework\Livewire;
 
 use Datalogix\Guardian\Response\Notifier;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use PHPUnit\Framework\Attributes\Group;
 
 #[Group('livewire')]

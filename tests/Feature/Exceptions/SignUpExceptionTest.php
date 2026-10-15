@@ -3,7 +3,7 @@
 namespace Datalogix\Guardian\Tests\Feature\Exceptions;
 
 use Datalogix\Guardian\Exceptions\SignUpException;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Validation\ValidationException;
 
 class SignUpExceptionTest extends TestCase
@@ -21,14 +21,10 @@ class SignUpExceptionTest extends TestCase
         $this->assertSame([__('auth.failed')], SignUpException::cannotAccess()->errors()['login']);
     }
 
-    public function test_email_already_exists(): void
+    public function test_already_taken(): void
     {
-        $exception = SignUpException::emailAlreadyExists();
-
-        $this->assertSame(
-            [__('validation.unique', ['attribute' => 'email'])],
-            $exception->errors()['login']
-        );
+        $this->assertSame([__('validation.unique', ['attribute' => 'CPF'])], SignUpException::alreadyTaken('login', 'CPF')->errors()['login']);
+        $this->assertArrayHasKey('email', SignUpException::alreadyTaken('email', __('Email'))->errors());
     }
 
     public function test_unable_to_register(): void

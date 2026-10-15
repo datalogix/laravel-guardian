@@ -10,6 +10,8 @@ trait HasLifecycleHooks
 
     public function boot(): void
     {
+        $this->bootPlugins();
+
         foreach ($this->bootCallbacks as $callback) {
             $callback($this);
         }

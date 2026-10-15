@@ -3,7 +3,7 @@
 namespace Datalogix\Guardian\Tests\Feature\Http;
 
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**

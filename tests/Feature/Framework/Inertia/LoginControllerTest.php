@@ -3,8 +3,6 @@
 namespace Datalogix\Guardian\Tests\Feature\Framework\Inertia;
 
 use Datalogix\Guardian\Actions\Login;
-use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
 use Datalogix\Guardian\Tests\Fixtures\LoginWithCaptcha;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -16,13 +14,20 @@ class LoginControllerTest extends InertiaTestCase
         $response = $this->inertiaGet('/login');
 
         $this->assertPage($response, 'Guardian/Login', [
-            'identifierKey' => 'email',
+            'identifier.key' => 'email',
+            'identifier.type' => 'email',
             'forgotPasswordUrl' => url('/forgot-password'),
             'signUpUrl' => url('/sign-up'),
-            'oauthProviders' => [],
             'endpoints.submit' => url('/login'),
             'status' => null,
         ]);
+    }
+
+    public function test_the_identifier_leaves_out_what_it_has_not(): void
+    {
+        $this->inertiaGet('/login')
+            ->assertJsonPath('props.identifier.placeholder', 'email@example.com')
+            ->assertJsonMissingPath('props.identifier.mask');
     }
 
     public function test_submit_authenticates_and_redirects(): void
@@ -79,21 +84,6 @@ class LoginControllerTest extends InertiaTestCase
         $this->actingAs($this->createUser());
 
         $this->inertiaGet('/login')->assertRedirect();
-    }
-
-    protected function withOAuthProviders(): array
-    {
-        return [Fortress::make()->inertia()->product()->default()->oauth(providers: ['github'])];
-    }
-
-    #[Group('socialite')]
-    #[WithFortresses('withOAuthProviders')]
-    public function test_the_login_and_sign_up_pages_list_the_oauth_providers(): void
-    {
-        $providers = [['name' => 'github', 'url' => url('/oauth/github/redirect')]];
-
-        $this->assertPage($this->inertiaGet('/login'), 'Guardian/Login', ['oauthProviders' => $providers]);
-        $this->assertPage($this->inertiaGet('/sign-up'), 'Guardian/SignUp', ['oauthProviders' => $providers]);
     }
 
     public function test_submit_validates_with_the_rules_of_the_bound_action(): void

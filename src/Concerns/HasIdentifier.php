@@ -2,22 +2,25 @@
 
 namespace Datalogix\Guardian\Concerns;
 
+use Datalogix\Guardian\Contracts\Identifier;
 use Datalogix\Guardian\Enums\IdentifierKey;
+use Datalogix\Guardian\Support\Identifiers;
 
 trait HasIdentifier
 {
-    protected IdentifierKey $identifierKey = IdentifierKey::Email;
+    protected Identifier $identifierKey = IdentifierKey::Email;
 
-    public function identifierKey(IdentifierKey|string $identifierKey): static
+    /**
+     * A string is the value of a registered identifier, like `username` or `cpf`.
+     */
+    public function identifierKey(Identifier|string $identifierKey): static
     {
-        $this->identifierKey = is_string($identifierKey)
-            ? IdentifierKey::from($identifierKey)
-            : $identifierKey;
+        $this->identifierKey = app(Identifiers::class)->from($identifierKey);
 
         return $this;
     }
 
-    public function getIdentifierKey(): IdentifierKey
+    public function getIdentifierKey(): Identifier
     {
         return $this->identifierKey;
     }

@@ -10,7 +10,7 @@ use Datalogix\Guardian\Http\Middleware\Authenticate;
 use Datalogix\Guardian\Response\Redirector;
 use Datalogix\Guardian\Tests\Fixtures\Adapters\UninstalledInertiaAdapter;
 use Datalogix\Guardian\Tests\Fixtures\Adapters\UninstalledLivewireAdapter;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 
 class HeadlessFortressTest extends TestCase
 {

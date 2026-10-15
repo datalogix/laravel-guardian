@@ -11,17 +11,19 @@ use Datalogix\Guardian\Exceptions\IdentifierColumnConfigurationException;
 use Datalogix\Guardian\Exceptions\MultipleDefaultFortressesException;
 use Datalogix\Guardian\Exceptions\NoDefaultFortressSetException;
 use Datalogix\Guardian\Exceptions\NoFortressRegisteredException;
-use Datalogix\Guardian\Exceptions\OAuthConfigurationException;
-use Datalogix\Guardian\Exceptions\OAuthProviderNotConfiguredException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\FortressRegistry;
 use Datalogix\Guardian\Framework\FrameworkResolver;
 use Datalogix\Guardian\Tests\Fixtures\Adapters\UninstalledInertiaAdapter;
 use Datalogix\Guardian\Tests\Fixtures\Adapters\UninstalledLivewireAdapter;
-use Datalogix\Guardian\Tests\Fixtures\UserWithoutEmailVerification;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\Guardian\Tests\Fixtures\Plugins\PasswordConfirmingPlugin;
+use Datalogix\GuardianPluginKit\Exceptions\PasswordConfirmationConfigurationException;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\BareGuard;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\UserWithoutEmailVerification;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -87,12 +89,23 @@ class FortressRegistryTest extends TestCase
         $this->assertSame('admin', $registry->get('admin')->getId());
     }
 
-    public function test_get_falls_back_to_default_when_id_not_found_and_strict(): void
+    public function test_get_without_an_id_is_the_default(): void
     {
         $registry = new FortressRegistry;
         $registry->register(Fortress::make()->id('default')->default());
 
-        $this->assertSame('default', $registry->get('missing')->getId());
+        $this->assertSame('default', $registry->get()->getId());
+    }
+
+    public function test_get_fails_for_an_id_nobody_registered(): void
+    {
+        $registry = new FortressRegistry;
+        $registry->register(Fortress::make()->id('default')->default());
+
+        $this->expectException(FortressIdException::class);
+        $this->expectExceptionMessage(FortressIdException::unknown('missing')->getMessage());
+
+        $registry->get('missing');
     }
 
     public function test_get_can_find_by_normalized_id_when_not_strict(): void
@@ -171,6 +184,25 @@ class FortressRegistryTest extends TestCase
         $registry->validate();
     }
 
+    public static function featuresAskingForTheConfirmedPassword(): array
+    {
+        return [
+            'secretPage' => ['secretPage', fn (Fortress $fortress) => $fortress->plugin(PasswordConfirmingPlugin::make())],
+        ];
+    }
+
+    #[DataProvider('featuresAskingForTheConfirmedPassword')]
+    public function test_validate_throws_when_a_feature_asks_for_a_confirmed_password_without_the_page(string $name, Closure $enable): void
+    {
+        $registry = new FortressRegistry;
+        $registry->register($enable(Fortress::make()->id('default')->default()->login()));
+
+        $this->expectException(PasswordConfirmationConfigurationException::class);
+        $this->expectExceptionMessage(PasswordConfirmationConfigurationException::missing('default', $name)->getMessage());
+
+        $registry->validate();
+    }
+
     public function test_validate_throws_when_email_verification_is_required_without_a_verify_route(): void
     {
         $registry = new FortressRegistry;
@@ -197,56 +229,6 @@ class FortressRegistryTest extends TestCase
         $registry->validate();
     }
 
-    public function test_validate_throws_when_oauth_is_enabled_without_socialite_installed(): void
-    {
-        $registry = $this->registryWithoutSocialite();
-        $registry->register(
-            Fortress::make()->id('default')->default()->oauth(providers: ['github'])
-        );
-
-        $this->expectException(OAuthConfigurationException::class);
-        $this->expectExceptionMessage(OAuthConfigurationException::socialiteNotInstalled('default')->getMessage());
-
-        $registry->validate();
-    }
-
-    public function test_validate_does_not_require_socialite_when_oauth_is_disabled(): void
-    {
-        $this->expectNotToPerformAssertions();
-
-        $registry = $this->registryWithoutSocialite();
-        $registry->register(Fortress::make()->id('default')->default());
-
-        $registry->validate();
-    }
-
-    #[Group('socialite')]
-    public function test_validate_throws_when_an_oauth_provider_has_no_credentials(): void
-    {
-        $registry = new FortressRegistry;
-        $registry->register(
-            Fortress::make()->id('default')->default()->oauth(providers: ['unconfigured-provider'])
-        );
-
-        $this->expectException(OAuthProviderNotConfiguredException::class);
-        $this->expectExceptionMessage(OAuthProviderNotConfiguredException::make('default', 'unconfigured-provider')->getMessage());
-
-        $registry->validate();
-    }
-
-    #[Group('socialite')]
-    public function test_validate_passes_when_the_oauth_provider_is_configured(): void
-    {
-        $this->expectNotToPerformAssertions();
-
-        $registry = new FortressRegistry;
-        $registry->register(
-            Fortress::make()->id('default')->default()->emailVerification(isRequired: false)->oauth(providers: ['github'])
-        );
-
-        $registry->validate();
-    }
-
     public function test_validate_throws_when_the_identifier_column_is_missing(): void
     {
         $this->app['config']->set('auth.providers.ghost_users', [
@@ -262,11 +244,11 @@ class FortressRegistryTest extends TestCase
 
         $registry = new FortressRegistry;
         $registry->register(
-            Fortress::make()->id('default')->default()->guard('ghost')->identifierKey(IdentifierKey::CPF)
+            Fortress::make()->id('default')->default()->guard('ghost')->identifierKey(IdentifierKey::Username)
         );
 
         $this->expectException(IdentifierColumnConfigurationException::class);
-        $this->expectExceptionMessage(IdentifierColumnConfigurationException::missingColumn('default', GhostUser::class, 'cpf')->getMessage());
+        $this->expectExceptionMessage(IdentifierColumnConfigurationException::missingColumn('default', GhostUser::class, 'username')->getMessage());
 
         $registry->validate();
     }
@@ -304,7 +286,7 @@ class FortressRegistryTest extends TestCase
         $this->app['config']->set('auth.guards.ghost', ['driver' => 'session', 'provider' => 'ghost_users']);
 
         $registry = new FortressRegistry;
-        $registry->register(Fortress::make()->id('default')->default()->guard('ghost')->identifierKey(IdentifierKey::CPF));
+        $registry->register(Fortress::make()->id('default')->default()->guard('ghost')->identifierKey(IdentifierKey::Username));
 
         return $registry;
     }
@@ -342,6 +324,7 @@ class FortressRegistryTest extends TestCase
             'forgot password' => [fn (Fortress $fortress) => $fortress->passwordReset(resetPasswordRouteAction: false)],
             'reset password' => [fn (Fortress $fortress) => $fortress->passwordReset(forgotPasswordRouteAction: false)],
             'required e-mail verification' => [fn (Fortress $fortress) => $fortress->emailVerification(isRequired: true)],
+            'a plugin' => [fn (Fortress $fortress) => $fortress->sendsEmailsWhen('plans', fn () => true)],
         ];
     }
 
@@ -401,12 +384,11 @@ class FortressRegistryTest extends TestCase
     {
         return [
             'sign-up' => [fn () => Fortress::make()->id('default')->default()->signUp()],
-            'social login creating users' => [fn () => Fortress::make()->id('default')->default()->oauth(providers: ['github'])],
+            'a plugin creating users' => [fn () => Fortress::make()->id('default')->default()->createsUsersWhen('plans', fn () => true)],
         ];
     }
 
     #[DataProvider('fortressesThatLaravelCannotSendTheVerificationEmailFor')]
-    #[Group('socialite')]
     public function test_validate_throws_when_new_users_must_verify_their_email_without_a_verify_route(Closure $fortress): void
     {
         $registry = new FortressRegistry;
@@ -422,13 +404,12 @@ class FortressRegistryTest extends TestCase
     {
         return [
             'with a verify route' => [fn () => Fortress::make()->id('default')->default()->signUp()->emailVerification(isRequired: false)],
-            'social login that creates no users' => [fn () => Fortress::make()->id('default')->default()->oauth(providers: ['github'], createUserIfMissing: false)],
             'no new users at all' => [fn () => Fortress::make()->id('default')->default()->login()],
+            'a plugin creating none' => [fn () => Fortress::make()->id('default')->default()->createsUsersWhen('plans', fn () => false)],
         ];
     }
 
     #[DataProvider('fortressesLaravelCanSendTheVerificationEmailFor')]
-    #[Group('socialite')]
     public function test_validate_passes_when_new_users_can_verify_their_email(Closure $fortress): void
     {
         $this->expectNotToPerformAssertions();
@@ -526,17 +507,6 @@ class FortressRegistryTest extends TestCase
         $registry->validate();
     }
 
-    protected function registryWithoutSocialite(): FortressRegistry
-    {
-        return new class extends FortressRegistry
-        {
-            protected function socialiteIsInstalled(): bool
-            {
-                return false;
-            }
-        };
-    }
-
     public function test_validate_passes_without_a_database_to_check(): void
     {
         // A build (`php artisan optimize` in a Docker image) boots without a database.
@@ -557,6 +527,19 @@ class FortressRegistryTest extends TestCase
         $registry->validate();
 
         $this->assertCount(1, $registry->all());
+    }
+
+    public function test_validate_skips_the_model_checks_for_a_guard_without_a_user_provider(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        Auth::extend('bare', fn () => new BareGuard);
+        $this->app['config']->set('auth.guards.bare', ['driver' => 'bare']);
+
+        $registry = new FortressRegistry;
+        $registry->register(Fortress::make()->id('default')->default()->guard('bare')->signUp());
+
+        $registry->validate();
     }
 }
 

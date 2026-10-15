@@ -4,7 +4,7 @@ namespace Datalogix\Guardian\Tests\Feature;
 
 use Datalogix\Guardian\Guardian;
 use Datalogix\Guardian\GuardianManager;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 
 class GuardianFacadeTest extends TestCase
 {

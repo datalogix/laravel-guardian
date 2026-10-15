@@ -3,50 +3,47 @@
 [![Latest Stable Version](https://poser.pugx.org/datalogix/laravel-guardian/version)](https://packagist.org/packages/datalogix/laravel-guardian)
 [![Total Downloads](https://poser.pugx.org/datalogix/laravel-guardian/downloads)](https://packagist.org/packages/datalogix/laravel-guardian)
 [![tests](https://github.com/datalogix/laravel-guardian/workflows/tests/badge.svg)](https://github.com/datalogix/laravel-guardian/actions)
-[![StyleCI](https://github.styleci.io/repos/1040982393/shield?style=flat)](https://github.styleci.io/repos/1040982393)
 [![codecov](https://codecov.io/gh/datalogix/laravel-guardian/branch/main/graph/badge.svg)](https://codecov.io/gh/datalogix/laravel-guardian)
 [![License](https://poser.pugx.org/datalogix/laravel-guardian/license)](https://packagist.org/packages/datalogix/laravel-guardian)
 
-> Authentication for Laravel: login, sign-up, password reset, e-mail verification, two-factor authentication and social login, with a Livewire or an Inertia front-end.
+> Authentication for Laravel: login, sign-up, password reset, and e-mail verification, with a Livewire or an Inertia front-end, and [plugins](docs/plugins.md) for the rest.
 
 ## Installation
+
+Requires PHP 8.2 or later and Laravel 12 or 13 (any release but 12.69.0).
 
 ```bash
 composer require datalogix/laravel-guardian
 ```
 
-Then install the front-end you use, and Socialite if you enable social login.
+Then install the front-end you use.
 
-Livewire front-end (default):
+Livewire front-end (default), Livewire 4.4 or later:
 
 ```bash
 composer require livewire/livewire
 ```
 
-Inertia front-end:
+Inertia front-end, `inertiajs/inertia-laravel` 2 or 3 (the bundled pages need `@inertiajs/vue3` or `@inertiajs/react` 3.8 or later, with Vue 3.5 or React 19):
 
 ```bash
 composer require inertiajs/inertia-laravel
-```
-
-Social login:
-
-```bash
-composer require laravel/socialite
 ```
 
 The bundled Livewire views use [`datalogix/tallkit`](https://github.com/datalogix/tallkit). Install it, or publish the views and write your own.
 
 ## Features
 
-- 🔑 **Login & logout** with remember-me and rate limiting
-- 📝 **Sign-up** by e-mail, username, CPF or CNPJ
-- 🔁 **Password reset & confirmation**
-- ✉️ **E-mail verification**
-- 🔒 **Two-factor authentication**: authenticator app, e-mail or SMS, recovery codes and trusted devices
-- 🌐 **Social login** with any [Laravel Socialite](https://laravel.com/docs/socialite) provider
-- 🏰 **Multiple fortresses**: independent flows per guard, domain or path
-- 🇧🇷 **CPF and CNPJ** validation rules
+- 🔑 **Login & logout** with remember-me, limits [per IP address and per account](docs/sign-in.md#failed-attempts)
+- 📝 **[Sign-up](docs/sign-in.md#sign-up)** by e-mail, username, login or [the identifier of a plugin](docs/plugins.md#identifiers), like a CPF
+- 🔁 **[Passwords](docs/passwords.md)**: reset, confirmation and update
+- ✉️ **[E-mail verification](docs/sign-in.md#e-mail-verification)**
+- 👤 **[Signed-in users](docs/users.md)**: sessions, what happens to an account, deleted users, and [signing a user out everywhere](docs/users.md#signing-a-user-out-everywhere)
+- 🚨 **[Security events](docs/users.md#security-events)**, for the plugins to tell the users
+- 🧩 **[Plugins](docs/plugins.md)**: add features from packages, or your own, through the extension points of Guardian
+- 🏰 **[Multiple fortresses](docs/fortresses.md)**: independent flows per guard, domain or path, with a Livewire or an Inertia front-end, listed by `php artisan about`
+- 🧰 **[Artisan commands](docs/fortresses.md#commands)** to sign out and prune, and to cache the Livewire components (`guardian:cache-components`, `guardian:clear-cached-components`)
+- 🇧🇷 **[Brazilian Portuguese translation](docs/fortresses.md#translations)**
 
 ## Quick start
 
@@ -58,7 +55,7 @@ use Datalogix\Guardian\Guardian;
 
 public function boot(): void
 {
-    Guardian::registerFortress(Fortress::make()->basic());
+    Guardian::registerFortress(Fortress::make()->product()->default());
 }
 ```
 
@@ -68,79 +65,10 @@ Run the migrations (only those of the features you enable):
 php artisan migrate
 ```
 
-### Presets
+## Documentation
 
-| Preset      | Includes                                       |
-| ----------- | ---------------------------------------------- |
-| `basic()`   | Login, logout, password reset and confirmation |
-| `admin()`   | `basic()` under `/admin`                       |
-| `product()` | `basic()` with sign-up and e-mail verification |
-
-Enable more on top of a preset:
-
-```php
-Fortress::make()->product()->twoFactor()->oauth(providers: ['google']);
-```
-
-Several fortresses can run side by side, each with its own `path()` or `domain()`:
-
-```php
-Guardian::registerFortress(Fortress::make()->basic());
-Guardian::registerFortress(Fortress::make()->admin());
-```
-
-## Front-ends
-
-**Livewire** is the default. To change the pages of a fortress, point it to a folder of views; pages missing from it keep the bundled ones:
-
-```php
-Fortress::make()->livewire(views: 'admin.auth')->admin();
-```
-
-**Inertia** ships default pages for Vue and React. Add your `HandleInertiaRequests` middleware and publish the pages:
-
-```php
-Fortress::make()->inertia()->product()->middleware([HandleInertiaRequests::class]);
-```
-
-```bash
-php artisan vendor:publish --tag=guardian-inertia-vue    # or guardian-inertia-react
-```
-
-## Configuration
-
-Most options are set per fortress (`twoFactor()`, `oauth()`, `signUp()`...). The global ones are in the config file:
-
-```bash
-php artisan vendor:publish --tag=guardian-config
-```
-
-Translations:
-
-```bash
-php artisan vendor:publish --tag=guardian-lang
-```
-
-Livewire views:
-
-```bash
-php artisan vendor:publish --tag=guardian-views
-```
-
-Migrations (then set `guardian.migrations` to `false`):
-
-```bash
-php artisan vendor:publish --tag=guardian-migrations
-```
-
-## In production
-
-- **Trust your proxies.** Rate limits count per IP: behind a load balancer or Cloudflare, configure `trustProxies()` in `bootstrap/app.php`, or every visitor shares the same limit.
-- **Use a shared cache store** (redis, database...) for `guardian.cache_store`, so the rate limits hold across servers.
-- **Social login only creates accounts for verified e-mails.** Socialite's GitHub driver sends no verified claim, so tell Guardian with `emailVerifiedUsing`:
-
-    ```php
-    ->oauth(providers: ['github'], emailVerifiedUsing: fn ($user, array $raw, string $provider) => $provider === 'github')
-    ```
-
-- **Laravel Fortify** uses the same two-factor column names with another format. If you use it, set other names in `guardian.columns`.
+- [Fortresses](docs/fortresses.md): presets, guards, routes, middleware, front-ends, layouts, configuration, translations, commands and production
+- [Signing in](docs/sign-in.md): failed attempts, sign-up, e-mail verification and validation rules
+- [Passwords](docs/passwords.md): reset, confirmation and update
+- [Signed-in users](docs/users.md): pages of a signed-in user, sessions, account events (security events among them) and deleted users
+- [Plugins](docs/plugins.md): using them, and writing one with the extension points of Guardian

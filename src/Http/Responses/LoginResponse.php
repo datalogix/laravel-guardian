@@ -3,20 +3,15 @@
 namespace Datalogix\Guardian\Http\Responses;
 
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Http\Responses\Concerns\RedirectsToTwoFactorSetup;
 use Datalogix\Guardian\Response\Redirector;
 use Illuminate\Contracts\Support\Responsable;
 
 class LoginResponse implements Responsable
 {
-    use RedirectsToTwoFactorSetup;
-
     public function toResponse($request)
     {
-        if ($this->shouldRedirectToTwoFactorSetup()) {
-            return Redirector::redirect(Guardian::getTwoFactorSetupFeature()->getUrl(), false);
-        }
+        $requirement = Guardian::getUnmetSignedInRequirement(Guardian::user());
 
-        return $this->redirectForRequiredEmailVerification() ?? Redirector::redirectIntended();
+        return $requirement ? $requirement() : Redirector::redirectIntended();
     }
 }

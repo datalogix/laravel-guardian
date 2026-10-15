@@ -3,7 +3,7 @@
 namespace Datalogix\Guardian\Tests\Feature\Framework\Inertia;
 
 use Datalogix\Guardian\Framework\Inertia\Controllers\LoginController;
-use Datalogix\Guardian\Framework\Inertia\PageTranslations;
+use Datalogix\Guardian\Guardian;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Lang;
 use Inertia\ResponseFactory;
@@ -19,7 +19,7 @@ class PageTranslationsTest extends InertiaTestCase
         $translations = $this->inertiaGet('/login')->json('props.translations');
 
         $this->assertSame('Entrar', $translations['Sign in']);
-        $this->assertSame('Lembrar deste dispositivo por :days dias', $translations['Remember this device for :days days']);
+        $this->assertSame('Alterar senha', $translations['Update password']);
     }
 
     public function test_nothing_is_sent_for_a_language_whose_lines_stay_the_same(): void
@@ -53,7 +53,7 @@ class PageTranslationsTest extends InertiaTestCase
 
         $this->assertArrayHasKey('Sign in', $translations);
         // A line of the e-mails, which no page shows.
-        $this->assertArrayNotHasKey('Your two-factor authentication code', $translations);
+        $this->assertArrayNotHasKey('The password of your account was just changed.', $translations);
     }
 
     protected function requireOnceProps(): void
@@ -112,17 +112,27 @@ class PageTranslationsTest extends InertiaTestCase
         // The language's lang files load first, as in an application.
         __('Sign in');
         Lang::addLines(['*.Welcome back' => 'Bem-vindo de volta'], 'pt_BR');
-        $this->app->bind(PageTranslations::class, fn () => new class extends PageTranslations
-        {
-            protected static function lines(): array
-            {
-                return [...parent::lines(), 'Welcome back'];
-            }
-        });
+        Guardian::registerPageLines(['Welcome back']);
 
         $translations = $this->inertiaGet('/login')->json('props.translations');
 
         $this->assertSame('Bem-vindo de volta', $translations['Welcome back']);
+        $this->assertSame('Entrar', $translations['Sign in']);
+    }
+
+    public function test_a_plugin_adds_the_lines_of_its_pages_from_a_file(): void
+    {
+        app()->setLocale('pt_BR');
+        __('Sign in');
+        Lang::addLines(['*.Plans' => 'Planos'], 'pt_BR');
+        $file = tempnam(sys_get_temp_dir(), 'lines');
+        file_put_contents($file, json_encode(['Plans']));
+
+        Guardian::registerPageLines($file);
+
+        $translations = $this->inertiaGet('/login')->json('props.translations');
+
+        $this->assertSame('Planos', $translations['Plans']);
         $this->assertSame('Entrar', $translations['Sign in']);
     }
 }

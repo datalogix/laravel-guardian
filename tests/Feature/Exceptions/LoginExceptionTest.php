@@ -3,7 +3,7 @@
 namespace Datalogix\Guardian\Tests\Feature\Exceptions;
 
 use Datalogix\Guardian\Exceptions\LoginException;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Validation\ValidationException;
 

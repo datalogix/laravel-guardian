@@ -5,7 +5,7 @@ namespace Datalogix\Guardian\Tests\Feature\Concerns;
 use Datalogix\Guardian\Enums\Framework;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Inertia\InertiaAdapter;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 
 class HasFrameworkOptionsTest extends TestCase
 {

@@ -6,12 +6,13 @@ use Datalogix\Guardian\Actions\ForgotPassword;
 use Datalogix\Guardian\Exceptions\ResetPasswordException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
-use Datalogix\Guardian\Tests\Fixtures\RecordingTimebox;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\RecordingTimebox;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Auth\Notifications\ResetPassword as ResetPasswordNotification;
 use Illuminate\Http\Request;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
@@ -31,6 +32,22 @@ class ForgotPasswordActionTest extends TestCase
         $this->assertSame(ForgotPassword::GENERIC_STATUS, $status);
         Notification::assertSentTo($user, ResetPasswordNotification::class);
         Event::assertDispatched(PasswordResetLinkSent::class);
+    }
+
+    public function test_the_link_is_sent_after_the_response_so_existing_accounts_take_no_longer(): void
+    {
+        $this->withDefer();
+        Notification::fake();
+
+        $user = $this->createUser();
+
+        app(ForgotPassword::class)(['login' => $user->email]);
+
+        Notification::assertNothingSent();
+
+        app(DeferredCallbackCollection::class)->invoke();
+
+        Notification::assertSentTo($user, ResetPasswordNotification::class);
     }
 
     public function test_the_emailed_link_is_a_signed_url_to_the_reset_page_of_the_fortress(): void

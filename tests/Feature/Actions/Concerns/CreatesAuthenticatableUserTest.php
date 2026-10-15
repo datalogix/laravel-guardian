@@ -3,12 +3,17 @@
 namespace Datalogix\Guardian\Tests\Feature\Actions\Concerns;
 
 use Datalogix\Guardian\Actions\Concerns\CreatesAuthenticatableUser;
+use Datalogix\Guardian\Exceptions\GuardianException;
+use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Tests\Fixtures\DefaultFillableUser;
 use Datalogix\Guardian\Tests\Fixtures\GuardedUser;
-use Datalogix\Guardian\Tests\Fixtures\User;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\User;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Illuminate\Contracts\Auth\MustVerifyEmail as MustVerifyEmailContract;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Foundation\Auth\User as AuthUser;
 use PDOException;
 use RuntimeException;
 
@@ -20,14 +25,14 @@ class CreatesAuthenticatableUserTest extends TestCase
         {
             use CreatesAuthenticatableUser;
 
-            public function create(string $modelClass, array $attributes, \Closure $cannotAccess, \Closure $queryHandler, \Closure $massAssignmentHandler, array $guardianAttributes = [])
+            public function create(string $modelClass, array $attributes, \Closure $cannotAccess, \Closure $uniqueViolation, \Closure $massAssignment, array $guardianAttributes = [])
             {
-                return $this->createAuthenticatableUser($modelClass, $attributes, $cannotAccess, $queryHandler, $massAssignmentHandler, $guardianAttributes);
+                return $this->createAuthenticatableUser($modelClass, $attributes, $cannotAccess, $uniqueViolation, $massAssignment, $guardianAttributes);
             }
         };
     }
 
-    public function test_a_unique_constraint_violation_is_translated_through_the_query_exception_handler(): void
+    public function test_a_unique_constraint_violation_is_translated_through_its_handler(): void
     {
         $this->createUser(['email' => 'taken@example.com']);
 
@@ -133,5 +138,36 @@ class CreatesAuthenticatableUserTest extends TestCase
         );
 
         $this->assertTrue((bool) $user->fresh()->can_access);
+    }
+
+    protected function verifyingEmails(): array
+    {
+        return [Fortress::make()->product()->default()];
+    }
+
+    #[WithFortresses('verifyingEmails')]
+    public function test_a_user_the_verification_email_cannot_be_sent_to_is_not_created(): void
+    {
+        $modelClass = (new class extends AuthUser implements MustVerifyEmailContract
+        {
+            protected $table = 'users';
+
+            protected $guarded = [];
+        })::class;
+
+        try {
+            $this->harness()->create(
+                $modelClass,
+                ['name' => 'Someone', 'email' => 'unnotifiable@example.com', 'password' => 'x'],
+                fn () => new RuntimeException('cannot access'),
+                fn () => new RuntimeException('duplicate'),
+                fn () => new RuntimeException('mass assignment'),
+            );
+            $this->fail('The user was created.');
+        } catch (GuardianException $exception) {
+            $this->assertStringContainsString('must use the Notifiable trait', $exception->getMessage());
+        }
+
+        $this->assertDatabaseMissing('users', ['email' => 'unnotifiable@example.com']);
     }
 }

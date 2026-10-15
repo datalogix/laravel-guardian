@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Facade;
 /**
  * @see GuardianManager
  *
+ * @mixin GuardianManager
  * @mixin Fortress
  */
 class Guardian extends Facade

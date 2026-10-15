@@ -4,7 +4,7 @@ namespace Datalogix\Guardian\Tests\Feature;
 
 use Datalogix\Guardian\FortressRegistry;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Schema;
 
 class SmokeTest extends TestCase

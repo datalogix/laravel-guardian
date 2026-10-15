@@ -3,20 +3,20 @@
 namespace Datalogix\Guardian\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Actions\Login as LoginAction;
-use Datalogix\Guardian\Enums\IdentifierKey;
+use Datalogix\Guardian\Contracts\Identifier;
 use Datalogix\Guardian\Guardian;
 use Livewire\Attributes\Locked;
 
 class Login extends Page
 {
     #[Locked]
-    public IdentifierKey $identifierKey;
+    public Identifier $identifierKey;
 
     public string $login = '';
 
     public string $password = '';
 
-    public bool $remember = true;
+    public bool $remember = false;
 
     public function mount()
     {
@@ -31,7 +31,7 @@ class Login extends Page
 
             $result = $action($data, $this->remember);
 
-            return Guardian::respondToAuthFlow($result, Guardian::getLoginFeature()->getResponse());
+            return Guardian::respondToAuthenticationFlow($result, Guardian::getLoginFeature()->getResponse());
         }, 'password');
     }
 }

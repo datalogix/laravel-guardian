@@ -3,9 +3,11 @@
 namespace Datalogix\Guardian\Tests\Feature\Concerns;
 
 use Datalogix\Guardian\Fortress;
+use Datalogix\Guardian\Http\Middleware\Authenticate;
+use Datalogix\Guardian\Http\Middleware\AuthenticateSession;
 use Datalogix\Guardian\Http\Middleware\DispatchServingGuardianEvent;
 use Datalogix\Guardian\Http\Middleware\SetUpFortress;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -90,9 +92,23 @@ class HasMiddlewareTest extends TestCase
 
     public function test_auth_middleware_is_tracked_separately(): void
     {
-        $fortress = Fortress::make()->authMiddleware(['auth:web']);
+        $fortress = Fortress::make()->authMiddleware(['throttle:60,1']);
 
-        $this->assertSame(['auth:web'], $fortress->getAuthMiddleware());
+        $this->assertSame([Authenticate::class, AuthenticateSession::class, 'throttle:60,1'], $fortress->getAuthMiddleware());
+    }
+
+    public function test_a_fortress_without_a_preset_still_keeps_guests_out(): void
+    {
+        $fortress = Fortress::make()->id('example');
+
+        $this->assertSame([Authenticate::class, AuthenticateSession::class], $fortress->getAuthMiddleware());
+    }
+
+    public function test_the_auth_middleware_can_be_left_out_on_purpose(): void
+    {
+        $fortress = Fortress::make()->id('example')->withoutMiddleware([AuthenticateSession::class]);
+
+        $this->assertSame([Authenticate::class], $fortress->getAuthMiddleware());
     }
 
     #[Group('livewire')]

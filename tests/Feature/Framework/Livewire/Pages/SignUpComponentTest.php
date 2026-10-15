@@ -6,9 +6,9 @@ use Datalogix\Guardian\Actions\SignUp as SignUpAction;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Livewire\Pages\SignUp;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\Auth\PostAuthenticationFlow;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\Guardian\Support\PostAuthenticationFlow;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -37,6 +37,18 @@ class SignUpComponentTest extends TestCase
 
         $this->assertDatabaseHas('users', ['email' => 'new@example.com']);
         $this->assertTrue(Guardian::isAuthenticated());
+    }
+
+    public function test_submit_sends_an_unverified_user_to_the_verification_prompt(): void
+    {
+        Livewire::test(SignUp::class)
+            ->set('name', 'New User')
+            ->set('login', 'unverified@example.com')
+            ->set('password', 'Password123!')
+            ->set('password_confirmation', 'Password123!')
+            ->set('terms', true)
+            ->call('submit')
+            ->assertRedirect(url('/email-verification/prompt'));
     }
 
     protected function withTerms(): array

@@ -16,7 +16,7 @@ class ForgotPasswordController extends PageController
     protected function props(Request $request): array
     {
         return [
-            'identifierKey' => Guardian::getIdentifierKey()->value,
+            'identifier' => $this->identifier(),
             'loginUrl' => Guardian::loginUrl(),
         ];
     }

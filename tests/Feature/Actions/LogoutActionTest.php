@@ -5,12 +5,25 @@ namespace Datalogix\Guardian\Tests\Feature\Actions;
 use Datalogix\Guardian\Actions\Logout;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\TwoFactor\TwoFactorUser;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
 
 class LogoutActionTest extends TestCase
 {
+    protected function getEnvironmentSetUp($app): void
+    {
+        $app['config']->set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
+
+        parent::getEnvironmentSetUp($app);
+    }
+
+    protected function withAnAdminFortress(): array
+    {
+        return [Fortress::make()->basic(), Fortress::make()->admin()->guard('admin')];
+    }
+
     public function test_it_logs_the_user_out(): void
     {
         $user = $this->createUser();
@@ -34,28 +47,16 @@ class LogoutActionTest extends TestCase
         $this->assertNotSame($originalToken, session()->token());
     }
 
-    protected function rememberingDevices(): array
+    #[WithFortresses('withAnAdminFortress')]
+    public function test_it_forgets_the_remember_me_of_the_other_fortresses(): void
     {
-        return [Fortress::make()->basic()->twoFactor(rememberOnDevice: true)];
-    }
+        $this->actingAs($this->createUser());
+        $admin = Auth::guard('admin')->getRecallerName();
+        $this->app['request']->cookies->set($admin, 'remembered');
 
-    #[WithFortresses('rememberingDevices')]
-    public function test_it_keeps_the_trusted_device_for_the_next_login(): void
-    {
-        $user = $this->createUser();
-        app(TwoFactorUser::class)->saveTwoFactorSecret($user, Guardian::getCurrentOrDefaultFortress(), 'JBSWY3DPEHPK3PXP');
-        Guardian::rememberTwoFactorOnCurrentDevice($user->fresh());
-        $cookie = app('cookie')->queued('guardian_default_remember_2fa');
-        app('cookie')->flushQueuedCookies();
-
-        $this->actingAs($user);
         app(Logout::class)();
 
-        // "Remember this device" is for the next logins, so signing out keeps it.
-        $this->assertNull(app('cookie')->queued('guardian_default_remember_2fa'));
-
-        $this->app['request']->cookies->set($cookie->getName(), $cookie->getValue());
-
-        $this->assertFalse(Guardian::requiresTwoFactorChallenge($user->fresh()));
+        $this->assertTrue(Cookie::hasQueued($admin));
+        $this->assertLessThan(time(), Cookie::queued($admin)->getExpiresTime());
     }
 }

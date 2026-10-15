@@ -14,6 +14,11 @@ class FortressIdException extends GuardianException
         return new static('A fortress has been registered without an `id()`.');
     }
 
+    public static function unknown(string $id): static
+    {
+        return new static("No fortress with the ID [{$id}] has been registered.");
+    }
+
     public static function duplicateInRegistry(string $id): static
     {
         return new static("A fortress with the ID [{$id}] has already been registered. Fortress IDs must be unique.");
@@ -22,10 +27,5 @@ class FortressIdException extends GuardianException
     public static function tooLong(string $id, int $max): static
     {
         return new static("The fortress ID [{$id}] exceeds the maximum length of {$max} characters.");
-    }
-
-    public static function guardTooLong(string $guard, int $max): static
-    {
-        return new static("The auth guard [{$guard}] exceeds the maximum length of {$max} characters.");
     }
 }

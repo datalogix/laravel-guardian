@@ -9,6 +9,13 @@ use InvalidArgumentException;
 
 abstract class AbstractFrameworkAdapter implements FrameworkAdapter
 {
+    /**
+     * Added by plugins and applications: they win over the bundled ones of the same name.
+     *
+     * @var array<string, class-string>
+     */
+    protected array $addedPages = [];
+
     abstract protected function requiredClass(): string;
 
     /**
@@ -27,7 +34,14 @@ abstract class AbstractFrameworkAdapter implements FrameworkAdapter
             throw FrameworkConfigurationException::dependencyMissing($this->framework()->value, $this->package());
         }
 
-        return $this->pages()[$page] ?? throw new InvalidArgumentException("Unknown component [{$page}].");
+        return $this->addedPages[$page] ?? $this->pages()[$page] ?? throw new InvalidArgumentException("Unknown component [{$page}].");
+    }
+
+    public function addPages(array $pages): static
+    {
+        $this->addedPages = [...$this->addedPages, ...$pages];
+
+        return $this;
     }
 
     public function registerPageRoutes(Feature $feature, array|string $middleware): void {}
@@ -43,8 +57,9 @@ abstract class AbstractFrameworkAdapter implements FrameworkAdapter
             : redirect()->to($path);
     }
 
-    public function notify(string $message, ?string $type = null): void
+    public function notify(string $message, ?string $type = null, array $replace = []): void
     {
-        session()->flash('status', __($message));
+        session()->flash('status', __($message, $replace));
+        session()->flash('status_type', $type);
     }
 }

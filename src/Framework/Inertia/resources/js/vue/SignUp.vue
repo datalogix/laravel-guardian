@@ -4,24 +4,20 @@ import AuthLayout from './components/AuthLayout.vue'
 import Button from './components/Button.vue'
 import Checkbox from './components/Checkbox.vue'
 import Field from './components/Field.vue'
-import { identifierField } from './components/identifier'
-import OAuthProviders from './components/OAuthProviders.vue'
-import type { IdentifierKey, OAuthProvider } from './components/types'
+import type { IdentifierField } from './components/types'
 import { useTranslator } from './components/translate'
 
 const t = useTranslator()
 
 const props = defineProps<{
-    identifierKey: IdentifierKey
+    identifier: IdentifierField
     loginUrl: string | null
     termsUrl: string | null
-    oauthProviders: OAuthProvider[]
     status: string | null
     endpoints: { submit: string }
 }>()
 
-const identifier = identifierField(props.identifierKey, t)
-const needsEmail = props.identifierKey !== 'email'
+const needsEmail = props.identifier.key !== 'email'
 const form = useForm({ name: '', login: '', email: '', password: '', password_confirmation: '', terms: false })
 
 function submit() {
@@ -78,25 +74,20 @@ function submit() {
             />
 
             <div v-if="termsUrl" class="space-y-1.5">
-                <Checkbox v-model="form.terms" name="terms">{{ t('I accept the terms and conditions') }}</Checkbox>
+                <Checkbox v-model="form.terms" name="terms" :error="form.errors.terms">{{ t('I accept the terms and conditions') }}</Checkbox>
                 <a :href="termsUrl" target="_blank" rel="noopener" class="text-sm font-medium text-zinc-900 underline underline-offset-4 hover:no-underline dark:text-zinc-100">
                     {{ t('Read the terms and conditions') }}
                 </a>
-                <p v-if="form.errors.terms" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ form.errors.terms }}</p>
             </div>
 
             <Button type="submit" full :processing="form.processing">{{ t('Create account') }}</Button>
         </form>
 
-        <OAuthProviders :providers="oauthProviders" :label="t('Or sign up with')" />
-
-        <template #footer>
-            <template v-if="loginUrl">
-                {{ t('Already have an account?') }}
-                <Link :href="loginUrl" class="font-medium text-zinc-900 underline underline-offset-4 hover:no-underline dark:text-zinc-100">
-                    {{ t('Sign in') }}
-                </Link>
-            </template>
+        <template v-if="loginUrl" #footer>
+            {{ t('Already have an account?') }}
+            <Link :href="loginUrl" class="font-medium text-zinc-900 underline underline-offset-4 hover:no-underline dark:text-zinc-100">
+                {{ t('Sign in') }}
+            </Link>
         </template>
     </AuthLayout>
 </template>

@@ -4,11 +4,10 @@ namespace Datalogix\Guardian\Tests\Feature\Concerns;
 
 use Datalogix\Guardian\Exceptions\UnsupportedAuthGuardException;
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\Fixtures\BareGuard;
 use Datalogix\Guardian\Tests\Fixtures\BareGuardWithProvider;
 use Datalogix\Guardian\Tests\Fixtures\BareUserProvider;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\BareGuard;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Auth;
 
 class HasAuthUnsupportedGuardTest extends TestCase
@@ -18,7 +17,6 @@ class HasAuthUnsupportedGuardTest extends TestCase
         Auth::extend('bare', fn () => new BareGuard);
         config(['auth.guards.bare' => ['driver' => 'bare']]);
 
-        // Not registered: the boot-time validation would reject this guard.
         return Fortress::make()->guard('bare');
     }
 
@@ -59,19 +57,5 @@ class HasAuthUnsupportedGuardTest extends TestCase
         $this->expectExceptionMessage(UnsupportedAuthGuardException::forProvider('bare-with-provider', BareUserProvider::class)->getMessage());
 
         $fortress->authModelClass();
-    }
-
-    public function test_get_pending_two_factor_challenge_user_is_null_for_an_unsupported_guard(): void
-    {
-        Auth::extend('bare', fn () => new BareGuard);
-        config(['auth.guards.bare' => ['driver' => 'bare']]);
-
-        $fortress = Fortress::make()->basic()->twoFactor()->guard('bare');
-        Guardian::setCurrentFortress($fortress);
-
-        // The pending user cannot be resolved without a provider.
-        Guardian::startTwoFactorChallenge($this->createUser());
-
-        $this->assertNull(Guardian::getPendingTwoFactorChallengeUser());
     }
 }

@@ -1,17 +1,16 @@
 {
     "name": "datalogix/laravel-guardian",
-    "description": "Extensible Laravel authentication package providing actions for login, logout, sign-up, password reset, email verification and related security features.",
+    "description": "Authentication for Laravel: login, sign-up, password reset, and e-mail verification, with a Livewire or an Inertia front-end.",
     "keywords": [
         "laravel",
         "authentication",
         "login",
-        "logout",
-        "signup",
+        "sign-up",
         "password-reset",
         "email-verification",
-        "security",
-        "rate-limiting",
-        "guard"
+        "livewire",
+        "inertia",
+        "security"
     ],
     "homepage": "https://github.com/datalogix/laravel-guardian",
     "license": "MIT",
@@ -24,25 +23,22 @@
     ],
     "require": {
         "php": "^8.2",
-        "bacon/bacon-qr-code": "^3.0",
-        "laravel/framework": "^12.0|^13.0",
-        "pragmarx/google2fa": "^9.0"
+        "laravel/framework": "^12.0|^13.0"
     },
     "require-dev": {
-        "graham-campbell/testbench": "^6.3",
+        "datalogix/laravel-guardian-plugin-kit": "@dev",
         "inertiajs/inertia-laravel": "^2.0|^3.0",
         "laravel/pint": "^1.30",
-        "laravel/socialite": "^5.11",
         "livewire/livewire": "^4.4",
-        "phpunit/phpunit": "^11.5"
+        "orchestra/testbench": "^10.0|^11.0",
+        "phpunit/phpunit": "^11.5|^12.0|^13.0"
     },
     "conflict": {
         "laravel/framework": "12.69.0"
     },
     "suggest": {
-        "datalogix/tallkit": "Provides the <tk:> Blade components the bundled Livewire views are built with (^0.1).",
+        "datalogix/tallkit": "Provides the <tk:> Blade components the bundled Livewire views are built with.",
         "inertiajs/inertia-laravel": "Required to use the Inertia front-end (^2.0|^3.0).",
-        "laravel/socialite": "Required to use the OAuth / social login feature (^5.11).",
         "livewire/livewire": "Required to use the Livewire front-end (^4.4)."
     },
     "autoload": {
@@ -73,5 +69,14 @@
         "sort-packages": true
     },
     "minimum-stability": "dev",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../laravel-guardian-plugin-kit",
+            "options": {
+                "symlink": true
+            }
+        }
+    ]
 }

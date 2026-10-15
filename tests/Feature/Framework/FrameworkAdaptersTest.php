@@ -8,10 +8,10 @@ use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Inertia\InertiaAdapter;
 use Datalogix\Guardian\Framework\Livewire\LivewireAdapter;
 use Datalogix\Guardian\Framework\Livewire\Pages\Login;
-use Datalogix\Guardian\Framework\Livewire\Pages\OAuthCompleteRegistration;
+use Datalogix\Guardian\Framework\Livewire\Pages\SignUp;
 use Datalogix\Guardian\Tests\Fixtures\Adapters\UninstalledInertiaAdapter;
 use Datalogix\Guardian\Tests\Fixtures\Adapters\UninstalledLivewireAdapter;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use PHPUnit\Framework\Attributes\Group;
 
 class FrameworkAdaptersTest extends TestCase
@@ -56,12 +56,12 @@ class FrameworkAdaptersTest extends TestCase
     #[Group('livewire')]
     public function test_the_livewire_adapter_registers_every_bundled_page_component(): void
     {
-        $fortress = Fortress::make()->livewire()->basic('pages')->oauth(providers: ['github']);
+        $fortress = Fortress::make()->livewire()->basic('pages')->signUp();
 
         $components = (new LivewireAdapter)->components($fortress);
 
         $this->assertContains(Login::class, $components);
-        $this->assertContains(OAuthCompleteRegistration::class, $components);
+        $this->assertContains(SignUp::class, $components);
         $this->assertSame([], $fortress->pullPersistentMiddleware());
     }
 

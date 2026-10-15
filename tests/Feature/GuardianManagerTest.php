@@ -2,7 +2,6 @@
 
 namespace Datalogix\Guardian\Tests\Feature;
 
-use Datalogix\Guardian\Enums\AuthFlowResult;
 use Datalogix\Guardian\Events\FortressBootCompleted;
 use Datalogix\Guardian\Events\FortressBootFailed;
 use Datalogix\Guardian\Events\FortressBootStarting;
@@ -10,10 +9,10 @@ use Datalogix\Guardian\Events\ServingGuardian;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\GuardianManager;
 use Datalogix\Guardian\Http\Responses\LoginResponse;
-use Datalogix\Guardian\Http\Responses\OAuthCompleteRegistrationResponse;
-use Datalogix\Guardian\Http\Responses\TwoFactorChallengeResponse;
-use Datalogix\Guardian\Http\Responses\TwoFactorSetupResponse;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\Guardian\Support\AuthenticationFlowResult;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\Steps\AcceptTermsResponse;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\Steps\AcceptTermsStep;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Event;
 use RuntimeException;
 
@@ -57,18 +56,16 @@ class GuardianManagerTest extends TestCase
         $this->assertNull($manager->getCurrentFortress());
     }
 
-    public function test_reset_clears_fortress_and_domain_and_serving_status(): void
+    public function test_reset_clears_fortress_and_domain(): void
     {
         $manager = app('guardian');
         $manager->setCurrentFortress(Fortress::make()->id('secondary'));
         $manager->setCurrentDomain('example.test');
-        $manager->setServingStatus();
 
         $manager->reset();
 
         $this->assertNull($manager->getCurrentFortress());
         $this->assertNull($manager->getCurrentDomain());
-        $this->assertFalse($manager->isServing());
     }
 
     public function test_get_current_domain_returns_the_explicitly_set_domain(): void
@@ -108,21 +105,6 @@ class GuardianManagerTest extends TestCase
         Event::assertNotDispatched(FortressBootStarting::class);
     }
 
-    public function test_is_serving_and_set_serving_status(): void
-    {
-        $manager = app('guardian');
-
-        $this->assertFalse($manager->isServing());
-
-        $manager->setServingStatus();
-
-        $this->assertTrue($manager->isServing());
-
-        $manager->setServingStatus(false);
-
-        $this->assertFalse($manager->isServing());
-    }
-
     public function test_serving_registers_a_listener_for_the_serving_guardian_event(): void
     {
         $called = false;
@@ -130,7 +112,7 @@ class GuardianManagerTest extends TestCase
             $called = true;
         });
 
-        event(new ServingGuardian(app('guardian')->getCurrentOrDefaultFortress()));
+        event(new ServingGuardian);
 
         $this->assertTrue($called);
     }
@@ -139,14 +121,10 @@ class GuardianManagerTest extends TestCase
     {
         $manager = app('guardian');
 
-        // basic() alone configures neither feature.
-        $manager->twoFactor();
-        $manager->oauth();
+        $manager->authenticationStep('terms', AcceptTermsStep::class);
 
-        $this->assertInstanceOf(LoginResponse::class, $manager->respondToAuthFlow(AuthFlowResult::Authenticated, LoginResponse::class));
-        $this->assertInstanceOf(TwoFactorChallengeResponse::class, $manager->respondToAuthFlow(AuthFlowResult::ChallengeRequired, LoginResponse::class));
-        $this->assertInstanceOf(TwoFactorSetupResponse::class, $manager->respondToAuthFlow(AuthFlowResult::SetupRequired, LoginResponse::class));
-        $this->assertInstanceOf(OAuthCompleteRegistrationResponse::class, $manager->respondToAuthFlow(AuthFlowResult::OAuthRegistrationRequired, LoginResponse::class));
+        $this->assertInstanceOf(LoginResponse::class, $manager->respondToAuthenticationFlow(AuthenticationFlowResult::authenticated(), LoginResponse::class));
+        $this->assertInstanceOf(AcceptTermsResponse::class, $manager->respondToAuthenticationFlow(AuthenticationFlowResult::pending('terms'), LoginResponse::class));
     }
 
     public function test_calls_are_forwarded_to_the_current_fortress(): void
@@ -164,6 +142,14 @@ class GuardianManagerTest extends TestCase
     {
         $this->assertInstanceOf(GuardianManager::class, guardian());
         $this->assertSame(guardian(), guardian());
+        $this->assertSame(app('guardian'), guardian());
+    }
+
+    public function test_loading_the_helpers_again_keeps_the_function_of_the_application(): void
+    {
+        // An application, or another package, may declare guardian() first: the file must not redeclare it.
+        require dirname(__DIR__, 2).'/src/helpers.php';
+
         $this->assertSame(app('guardian'), guardian());
     }
 

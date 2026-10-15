@@ -14,7 +14,7 @@ class ResetPasswordResponse implements Responsable
 
     public function toResponse($request)
     {
-        Notifier::notify($this->status);
+        Notifier::notify($this->status, 'success');
 
         return Redirector::redirectToLogin();
     }

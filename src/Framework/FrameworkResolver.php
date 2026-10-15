@@ -3,6 +3,7 @@
 namespace Datalogix\Guardian\Framework;
 
 use Datalogix\Guardian\Enums\Framework;
+use Datalogix\Guardian\Exceptions\FrameworkConfigurationException;
 use InvalidArgumentException;
 
 class FrameworkResolver
@@ -42,8 +43,8 @@ class FrameworkResolver
     {
         $config = config('guardian.framework');
 
-        $framework = $config instanceof Framework ? $config : Framework::tryFrom($config);
+        $framework = $config instanceof Framework ? $config : (is_string($config) ? Framework::tryFrom($config) : null);
 
-        return $framework ?? throw new InvalidArgumentException('Unknown framework configured');
+        return $framework ?? throw FrameworkConfigurationException::unknownFramework($config);
     }
 }

@@ -2,7 +2,7 @@
 
 namespace Datalogix\Guardian\Tests\Unit;
 
-use Datalogix\Guardian\Tests\TestCase as ApplicationTestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase as ApplicationTestCase;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;

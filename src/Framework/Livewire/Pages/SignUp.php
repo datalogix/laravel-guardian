@@ -3,14 +3,14 @@
 namespace Datalogix\Guardian\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Actions\SignUp as SignUpAction;
-use Datalogix\Guardian\Enums\IdentifierKey;
+use Datalogix\Guardian\Contracts\Identifier;
 use Datalogix\Guardian\Guardian;
 use Livewire\Attributes\Locked;
 
 class SignUp extends Page
 {
     #[Locked]
-    public IdentifierKey $identifierKey;
+    public Identifier $identifierKey;
 
     public string $name = '';
 
@@ -37,7 +37,7 @@ class SignUp extends Page
 
             $result = $action($data);
 
-            return Guardian::respondToAuthFlow($result, Guardian::getSignUpFeature()->getResponse());
+            return Guardian::respondToAuthenticationFlow($result, Guardian::getSignUpFeature()->getResponse());
         }, 'password', 'password_confirmation');
     }
 }

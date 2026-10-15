@@ -7,8 +7,8 @@ use Datalogix\Guardian\Actions\ForgotPassword;
 use Datalogix\Guardian\Actions\SendEmailVerificationNotification;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Http\Request;
@@ -120,6 +120,20 @@ class NotificationUrlsTest extends TestCase
 
         $this->assertSame(str_replace('the-token', $notification->token, $expected), $request->path());
         $this->assertSame('admin', Guardian::getCurrentFortress()->getId());
+    }
+
+    public function test_an_e_mail_sent_from_a_fortress_without_the_page_links_to_one_with_it(): void
+    {
+        $user = $this->createUser(['email_verified_at' => null]);
+        Guardian::setCurrentFortress(Guardian::getFortress('admin'));
+
+        $url = (new VerifyEmail)->toMail($user)->actionUrl;
+
+        $this->assertNull(Guardian::getFortress('admin')->getVerifyEmailUrl($user));
+        $this->assertSame(
+            Request::create(Guardian::getFortress('product')->getVerifyEmailUrl($user))->path(),
+            Request::create($url)->path(),
+        );
     }
 
     #[WithFortresses('withLinksOfTheApplication')]

@@ -14,18 +14,7 @@ foreach (Guardian::getFortresses() as $fortress) {
             ->middleware($fortress->getMiddleware())
             ->name($fortress->generateRouteName(domain: $domain))
             ->prefix($fortress->getPath())
-            ->group(function () use ($fortress) {
-                $fortress
-                    ->registerRoutes()
-                    ->loginRoutes()
-                    ->oauthRoutes()
-                    ->twoFactorRoutes()
-                    ->logoutRoutes()
-                    ->passwordResetRoutes()
-                    ->signUpRoutes()
-                    ->emailVerificationRoutes()
-                    ->passwordConfirmationRoutes();
-            });
+            ->group(fn () => $fortress->registerRoutes());
     }
 
     app(FortressRegistry::class)->claimRoutes($fortress);

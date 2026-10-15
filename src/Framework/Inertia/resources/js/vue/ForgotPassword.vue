@@ -3,20 +3,18 @@ import { Link, useForm } from '@inertiajs/vue3'
 import AuthLayout from './components/AuthLayout.vue'
 import Button from './components/Button.vue'
 import Field from './components/Field.vue'
-import { identifierField } from './components/identifier'
-import type { IdentifierKey } from './components/types'
+import type { IdentifierField } from './components/types'
 import { useTranslator } from './components/translate'
 
 const t = useTranslator()
 
 const props = defineProps<{
-    identifierKey: IdentifierKey
+    identifier: IdentifierField
     loginUrl: string | null
     status: string | null
     endpoints: { submit: string }
 }>()
 
-const identifier = identifierField(props.identifierKey, t)
 const form = useForm({ login: '' })
 
 function submit() {
@@ -27,7 +25,7 @@ function submit() {
 <template>
     <AuthLayout
         :title="t('Forgot your password?')"
-        :description="`Enter your ${identifier.label} and we'll send you a password reset link.`"
+        :description="identifier.forgotPasswordDescription"
         :status="status"
     >
         <form class="space-y-4" @submit.prevent="submit">
@@ -46,13 +44,11 @@ function submit() {
             <Button type="submit" full :processing="form.processing">{{ t('Send reset link') }}</Button>
         </form>
 
-        <template #footer>
-            <template v-if="loginUrl">
-                {{ t('Or, return to') }}
-                <Link :href="loginUrl" class="font-medium text-zinc-900 underline underline-offset-4 hover:no-underline dark:text-zinc-100">
-                    {{ t('sign in') }}
-                </Link>
-            </template>
+        <template v-if="loginUrl" #footer>
+            {{ t('Or, return to') }}
+            <Link :href="loginUrl" class="font-medium text-zinc-900 underline underline-offset-4 hover:no-underline dark:text-zinc-100">
+                {{ t('sign in') }}
+            </Link>
         </template>
     </AuthLayout>
 </template>

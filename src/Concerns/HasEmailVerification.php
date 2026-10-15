@@ -13,22 +13,18 @@ use Illuminate\Support\Facades\URL;
 
 trait HasEmailVerification
 {
-    protected ?EmailVerificationPromptFeature $emailVerificationPromptFeature = null;
-
-    protected ?EmailVerificationVerifyFeature $emailVerificationVerifyFeature = null;
-
     protected string|Closure|null $emailVerifiedMiddlewareName = null;
 
     protected ?bool $emailVerificationIsRequired = null;
 
     public function getEmailVerificationPromptFeature(): EmailVerificationPromptFeature
     {
-        return $this->emailVerificationPromptFeature ??= new EmailVerificationPromptFeature($this);
+        return $this->getFeature(EmailVerificationPromptFeature::class);
     }
 
     public function getEmailVerificationVerifyFeature(): EmailVerificationVerifyFeature
     {
-        return $this->emailVerificationVerifyFeature ??= new EmailVerificationVerifyFeature($this);
+        return $this->getFeature(EmailVerificationVerifyFeature::class);
     }
 
     public function emailVerification(
@@ -36,21 +32,22 @@ trait HasEmailVerification
         ?string $promptRouteSlug = null,
         ?string $promptRouteName = null,
         string|Closure|null $promptResponse = null,
+        int|false|null $promptMaxAttempts = null,
         BackedEnum|string|null $promptLayout = null,
         string|Closure|array|false|null $verifyRouteAction = null,
         ?string $verifyRouteSlug = null,
         ?string $verifyRouteName = null,
         string|Closure|null $verifyResponse = null,
+        int|false|null $verifyMaxAttempts = null,
         string|Closure|null $middlewareName = null,
         ?bool $isRequired = null,
-        int|false|null $maxAttempts = null,
     ): static {
         $this->getEmailVerificationPromptFeature()->configure(
             $promptRouteAction,
             $promptRouteSlug,
             $promptRouteName,
             $promptResponse,
-            $maxAttempts,
+            $promptMaxAttempts,
             $promptLayout,
         );
 
@@ -59,12 +56,12 @@ trait HasEmailVerification
             $verifyRouteSlug,
             $verifyRouteName,
             $verifyResponse,
-            $maxAttempts,
+            $verifyMaxAttempts,
             null,
         );
 
-        $this->emailVerifiedMiddlewareName = $middlewareName ?? 'verified';
-        $this->emailVerificationIsRequired = $isRequired ?? true;
+        $this->emailVerifiedMiddlewareName = $middlewareName ?? $this->emailVerifiedMiddlewareName ?? 'verified';
+        $this->emailVerificationIsRequired = $isRequired ?? $this->emailVerificationIsRequired ?? true;
 
         return $this;
     }
@@ -74,13 +71,22 @@ trait HasEmailVerification
         return value($this->emailVerifiedMiddlewareName);
     }
 
-    public function isEmailVerificationRequired(): ?bool
+    public function emailVerificationPromptUrl(): ?string
     {
-        return $this->emailVerificationIsRequired;
+        return $this->getEmailVerificationPromptFeature()->getUrl();
     }
 
-    public function getVerifyEmailUrl(MustVerifyEmail|Model|Authenticatable $user, array $parameters = []): string
+    public function isEmailVerificationRequired(): bool
     {
+        return (bool) $this->emailVerificationIsRequired;
+    }
+
+    public function getVerifyEmailUrl(MustVerifyEmail|Model|Authenticatable $user, array $parameters = []): ?string
+    {
+        if (! $this->getEmailVerificationVerifyFeature()->hasFeature()) {
+            return null;
+        }
+
         return URL::temporarySignedRoute(
             $this->generateRouteName($this->getEmailVerificationVerifyFeature()->getRouteName()),
             now()->addMinutes(config('auth.verification.expire', 60)),
@@ -97,13 +103,5 @@ trait HasEmailVerification
         return $this->isEmailVerificationRequired()
             ? "{$this->getEmailVerifiedMiddlewareName()}:{$this->generateRouteName($this->getEmailVerificationPromptFeature()->getRouteName())}"
             : null;
-    }
-
-    public function emailVerificationRoutes(): static
-    {
-        $this->getEmailVerificationPromptFeature()->registerRoutesIfEnabled();
-        $this->getEmailVerificationVerifyFeature()->registerRoutesIfEnabled();
-
-        return $this;
     }
 }

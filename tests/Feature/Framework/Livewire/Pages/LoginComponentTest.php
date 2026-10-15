@@ -2,9 +2,11 @@
 
 namespace Datalogix\Guardian\Tests\Feature\Framework\Livewire\Pages;
 
+use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Livewire\Pages\Login;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Group;
@@ -27,6 +29,23 @@ class LoginComponentTest extends TestCase
             ->call('submit');
 
         $this->assertTrue(Guardian::isAuthenticated());
+    }
+
+    protected function withEmailVerification(): array
+    {
+        return [Fortress::make()->product()->default()];
+    }
+
+    #[WithFortresses('withEmailVerification')]
+    public function test_submit_sends_an_unverified_user_to_the_verification_prompt(): void
+    {
+        $user = $this->createUser(['password' => Hash::make('secret123'), 'email_verified_at' => null]);
+
+        Livewire::test(Login::class)
+            ->set('login', $user->email)
+            ->set('password', 'secret123')
+            ->call('submit')
+            ->assertRedirect(url('/email-verification/prompt'));
     }
 
     public function test_submit_fails_validation_with_missing_fields(): void

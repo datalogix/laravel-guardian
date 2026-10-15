@@ -4,25 +4,21 @@ import AuthLayout from './components/AuthLayout'
 import Button from './components/Button'
 import Checkbox from './components/Checkbox'
 import Field from './components/Field'
-import { identifierField } from './components/identifier'
-import OAuthProviders from './components/OAuthProviders'
-import type { IdentifierKey, OAuthProvider } from './components/types'
+import type { IdentifierField } from './components/types'
 import { useTranslator } from './components/translate'
 
 interface Props {
-    identifierKey: IdentifierKey
+    identifier: IdentifierField
     loginUrl: string | null
     termsUrl: string | null
-    oauthProviders: OAuthProvider[]
     status: string | null
     endpoints: { submit: string }
 }
 
-export default function SignUp({ identifierKey, loginUrl, termsUrl, oauthProviders, status, endpoints }: Props) {
+export default function SignUp({ identifier, loginUrl, termsUrl, status, endpoints }: Props) {
     const t = useTranslator()
 
-    const identifier = identifierField(identifierKey, t)
-    const needsEmail = identifierKey !== 'email'
+    const needsEmail = identifier.key !== 'email'
     const { data, setData, post, processing, errors, reset, transform } = useForm({
         name: '',
         login: '',
@@ -105,7 +101,7 @@ export default function SignUp({ identifierKey, loginUrl, termsUrl, oauthProvide
 
                 {termsUrl && (
                     <div className="space-y-1.5">
-                        <Checkbox name="terms" checked={data.terms} onChange={(checked) => setData('terms', checked)}>
+                        <Checkbox name="terms" checked={data.terms} onChange={(checked) => setData('terms', checked)} error={errors.terms}>
                             {t('I accept the terms and conditions')}
                         </Checkbox>
                         <a
@@ -116,11 +112,6 @@ export default function SignUp({ identifierKey, loginUrl, termsUrl, oauthProvide
                         >
                             {t('Read the terms and conditions')}
                         </a>
-                        {errors.terms && (
-                            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-                                {errors.terms}
-                            </p>
-                        )}
                     </div>
                 )}
 
@@ -128,8 +119,6 @@ export default function SignUp({ identifierKey, loginUrl, termsUrl, oauthProvide
                     {t('Create account')}
                 </Button>
             </form>
-
-            <OAuthProviders providers={oauthProviders} label={t('Or sign up with')} />
         </AuthLayout>
     )
 }

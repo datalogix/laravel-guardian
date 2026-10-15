@@ -6,10 +6,13 @@ use Datalogix\Guardian\Guardian;
 
 class Notifier
 {
-    public static function notify(string $message, ?string $type = null): void
+    /**
+     * The message is a translation key: the framework adapter translates it.
+     */
+    public static function notify(string $message, ?string $type = null, array $replace = []): void
     {
         Guardian::getCurrentOrDefaultFortress()
             ->getFrameworkAdapter()
-            ->notify($message, $type);
+            ->notify($message, $type, $replace);
     }
 }

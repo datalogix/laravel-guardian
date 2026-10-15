@@ -10,15 +10,13 @@ use Datalogix\Guardian\Framework\Inertia\Controllers\LoginController as InertiaL
 use Datalogix\Guardian\Framework\Livewire\Pages\Login;
 use Datalogix\Guardian\GuardianManager;
 use Datalogix\Guardian\GuardianServiceProvider;
-use Datalogix\Guardian\Support\TwoFactor\TwoFactorUser;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\Plugins\RecordingPrunable;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Console\Scheduling\Schedule;
-use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use PHPUnit\Framework\Attributes\Group;
-use ReflectionMethod;
 
 class GuardianServiceProviderTest extends TestCase
 {
@@ -39,12 +37,6 @@ class GuardianServiceProviderTest extends TestCase
             $this->app->make(FortressRegistry::class),
             $this->app->make(FortressRegistry::class),
         );
-    }
-
-    public function test_two_factor_user_is_resolvable_and_scoped(): void
-    {
-        $this->assertInstanceOf(TwoFactorUser::class, $this->app->make(TwoFactorUser::class));
-        $this->assertSame($this->app->make(TwoFactorUser::class), $this->app->make(TwoFactorUser::class));
     }
 
     #[Group('livewire')]
@@ -88,7 +80,7 @@ class GuardianServiceProviderTest extends TestCase
     {
         $this->assertArrayHasKey('guardian:cache-components', $this->app['Illuminate\Contracts\Console\Kernel']->all());
         $this->assertArrayHasKey('guardian:clear-cached-components', $this->app['Illuminate\Contracts\Console\Kernel']->all());
-        $this->assertArrayHasKey('guardian:prune-trusted-devices', $this->app['Illuminate\Contracts\Console\Kernel']->all());
+        $this->assertArrayHasKey('guardian:prune', $this->app['Illuminate\Contracts\Console\Kernel']->all());
     }
 
     public function test_login_route_is_registered_after_boot(): void
@@ -96,47 +88,56 @@ class GuardianServiceProviderTest extends TestCase
         $this->assertTrue(Route::has('auth.login'));
     }
 
-    protected function withOAuth(): array
+    protected function withPrunable(): array
     {
-        return [Fortress::make()->basic()->emailVerification(isRequired: false)->oauth(providers: ['github'])];
+        return [Fortress::make()->basic()->prunable('plans', RecordingPrunable::class)];
     }
 
-    #[Group('socialite')]
-    #[WithFortresses('withOAuth')]
-    public function test_oauth_migration_is_loaded(): void
+    #[WithFortresses('withPrunable')]
+    public function test_booting_leaves_the_schedule_unmade_until_it_is_needed(): void
+    {
+        $this->assertFalse($this->app->resolved(Schedule::class));
+
+        $events = collect($this->app->make(Schedule::class)->events())->map(fn ($event) => $event->command ?? '')->implode('|');
+
+        $this->assertStringContainsString('guardian:prune', $events);
+    }
+
+    public function test_pruning_is_not_scheduled_without_anything_to_prune(): void
+    {
+        $events = collect($this->app->make(Schedule::class)->events())->map(fn ($event) => $event->command ?? '')->implode('|');
+
+        $this->assertStringNotContainsString('guardian:prune', $events);
+    }
+
+    protected function nicknameMigration(): string
+    {
+        return dirname(__DIR__).'/Fixtures/migrations/2026_01_01_100001_add_nickname_column_to_users_table.php';
+    }
+
+    protected function withNicknameUsed(): array
+    {
+        return [Fortress::make()->basic()->migration($this->nicknameMigration(), fn () => true)];
+    }
+
+    #[WithFortresses('withNicknameUsed')]
+    public function test_a_user_column_migration_is_loaded_while_a_fortress_uses_it(): void
     {
         $paths = implode('|', $this->app->make('migrator')->paths());
 
-        $this->assertStringContainsString('create_oauth_identities_table', $paths);
-        $this->assertStringNotContainsString('add_two_factor_columns_to_users_table', $paths);
+        $this->assertStringContainsString('add_nickname_column_to_users_table', $paths);
     }
 
-    public function test_trusted_device_pruning_scheduling_is_a_no_op_without_a_bound_schedule(): void
+    protected function withNicknameUnused(): array
     {
-        // Schedule is bound by a console provider, which a minimal container may not load.
-        $container = new Container;
-        $provider = new GuardianServiceProvider($container);
-
-        $method = new ReflectionMethod($provider, 'scheduleTrustedDevicePruningConditionally');
-        $method->setAccessible(true);
-
-        $method->invoke($provider, [Fortress::make()->basic()->twoFactor(rememberOnDevice: true)]);
-
-        $this->assertFalse($container->bound(Schedule::class));
+        return [Fortress::make()->basic()->migration($this->nicknameMigration(), fn () => false)];
     }
 
-    protected function withTwoFactor(): array
-    {
-        return [Fortress::make()->basic()->twoFactor()];
-    }
-
-    #[WithFortresses('withTwoFactor')]
-    public function test_two_factor_migration_is_loaded_but_not_trusted_devices_or_oauth(): void
+    #[WithFortresses('withNicknameUnused')]
+    public function test_a_user_column_migration_is_not_loaded_while_no_fortress_uses_it(): void
     {
         $paths = implode('|', $this->app->make('migrator')->paths());
 
-        $this->assertStringContainsString('add_two_factor_columns_to_users_table', $paths);
-        $this->assertStringNotContainsString('create_two_factor_trusted_devices_table', $paths);
-        $this->assertStringNotContainsString('create_oauth_identities_table', $paths);
+        $this->assertStringNotContainsString('add_nickname_column_to_users_table', $paths);
     }
 }

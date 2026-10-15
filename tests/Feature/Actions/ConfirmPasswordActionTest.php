@@ -4,9 +4,13 @@ namespace Datalogix\Guardian\Tests\Feature\Actions;
 
 use Datalogix\Guardian\Actions\ConfirmPassword;
 use Datalogix\Guardian\Exceptions\PasswordConfirmationException;
+use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\Fixtures\RecordingTimebox;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\Guardian\Tests\Fixtures\ProviderlessGuard;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\RecordingTimebox;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\User;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Timebox;
@@ -33,6 +37,26 @@ class ConfirmPasswordActionTest extends TestCase
         $this->expectExceptionMessage(PasswordConfirmationException::invalid()->getMessage());
 
         app(ConfirmPassword::class)(['password' => 'wrong']);
+    }
+
+    public function test_the_password_of_another_record_with_the_same_identifier_is_not_accepted(): void
+    {
+        $user = $this->createUser(['email' => 'me@example.com', 'password' => Hash::make('mine')]);
+        $this->actingAs($user);
+        // The signed-in user still reads me@example.com, which now belongs to someone else.
+        User::query()->whereKey($user->getKey())->update(['email' => 'moved@example.com']);
+        $this->createUser(['email' => 'me@example.com', 'password' => Hash::make('theirs')]);
+
+        try {
+            app(ConfirmPassword::class)(['password' => 'theirs']);
+            $this->fail('The password of another record confirmed it.');
+        } catch (PasswordConfirmationException) {
+            // expected
+        }
+
+        app(ConfirmPassword::class)(['password' => 'mine']);
+
+        $this->assertTrue(Guardian::passwordWasRecentlyConfirmed());
     }
 
     public function test_it_throws_when_there_is_no_authenticated_user(): void
@@ -99,5 +123,26 @@ class ConfirmPasswordActionTest extends TestCase
         app(ConfirmPassword::class)(['password' => 'secret']);
 
         $this->assertSame([false, true], $timebox->returnedEarly);
+    }
+
+    public function test_a_guard_without_a_provider_checks_the_password_with_the_login_of_the_user(): void
+    {
+        $user = $this->createUser(['email' => 'jane@example.com', 'password' => Hash::make('secret')]);
+        $guard = new ProviderlessGuard($user);
+        Auth::extend('providerless', fn () => $guard);
+        config(['auth.guards.providerless' => ['driver' => 'providerless']]);
+        Guardian::setCurrentFortress(Fortress::make()->basic('providerless')->guard('providerless'));
+
+        try {
+            app(ConfirmPassword::class)(['password' => 'wrong']);
+            $this->fail('A wrong password confirmed it.');
+        } catch (PasswordConfirmationException) {
+            // expected
+        }
+
+        app(ConfirmPassword::class)(['password' => 'secret']);
+
+        $this->assertTrue(Guardian::passwordWasRecentlyConfirmed());
+        $this->assertSame(['password' => 'secret', 'email' => 'jane@example.com'], $guard->validated[1]);
     }
 }

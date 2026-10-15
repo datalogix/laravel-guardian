@@ -3,9 +3,9 @@
 namespace Datalogix\Guardian\Tests\Feature\Http;
 
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Support\Auth\GuestRedirect;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\Guardian\Support\GuestRedirect;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;

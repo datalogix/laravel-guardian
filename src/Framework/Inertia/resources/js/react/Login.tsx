@@ -1,31 +1,24 @@
-import { Link, useForm, usePage } from '@inertiajs/react'
+import { Link, useForm } from '@inertiajs/react'
 import type { FormEvent } from 'react'
-import Alert from './components/Alert'
 import AuthLayout from './components/AuthLayout'
 import Button from './components/Button'
 import Checkbox from './components/Checkbox'
 import Field from './components/Field'
-import { identifierField } from './components/identifier'
-import OAuthProviders from './components/OAuthProviders'
-import type { IdentifierKey, OAuthProvider, PageErrors } from './components/types'
+import type { IdentifierField } from './components/types'
 import { useTranslator } from './components/translate'
 
 interface Props {
-    identifierKey: IdentifierKey
+    identifier: IdentifierField
     forgotPasswordUrl: string | null
     signUpUrl: string | null
-    oauthProviders: OAuthProvider[]
     status: string | null
     endpoints: { submit: string }
 }
 
-export default function Login({ identifierKey, forgotPasswordUrl, signUpUrl, oauthProviders, status, endpoints }: Props) {
+export default function Login({ identifier, forgotPasswordUrl, signUpUrl, status, endpoints }: Props) {
     const t = useTranslator()
 
-    const identifier = identifierField(identifierKey, t)
     const { data, setData, post, processing, errors, reset } = useForm({ login: '', password: '', remember: false })
-
-    const providerError = usePage<{ errors: PageErrors }>().props.errors?.oauth
 
     function submit(event: FormEvent) {
         event.preventDefault()
@@ -48,7 +41,6 @@ export default function Login({ identifierKey, forgotPasswordUrl, signUpUrl, oau
                 )
             }
         >
-            {providerError && <Alert variant="error">{providerError}</Alert>}
 
             <form className="space-y-4" onSubmit={submit}>
                 <Field
@@ -91,8 +83,6 @@ export default function Login({ identifierKey, forgotPasswordUrl, signUpUrl, oau
                     {t('Sign in')}
                 </Button>
             </form>
-
-            <OAuthProviders providers={oauthProviders} />
         </AuthLayout>
     )
 }

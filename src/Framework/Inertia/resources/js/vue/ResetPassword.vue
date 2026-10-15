@@ -4,21 +4,19 @@ import Alert from './components/Alert.vue'
 import AuthLayout from './components/AuthLayout.vue'
 import Button from './components/Button.vue'
 import Field from './components/Field.vue'
-import { identifierField } from './components/identifier'
-import type { IdentifierKey } from './components/types'
+import type { IdentifierField } from './components/types'
 import { useTranslator } from './components/translate'
 
 const t = useTranslator()
 
 const props = defineProps<{
-    identifierKey: IdentifierKey
+    identifier: IdentifierField
     token: string
     login: string
     status: string | null
     endpoints: { submit: string }
 }>()
 
-const identifier = identifierField(props.identifierKey, t)
 const form = useForm({ token: props.token, login: props.login, password: '', password_confirmation: '' })
 
 function submit() {

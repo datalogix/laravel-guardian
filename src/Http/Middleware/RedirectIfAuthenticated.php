@@ -10,8 +10,15 @@ use Symfony\Component\HttpFoundation\Response;
 
 class RedirectIfAuthenticated extends BaseRedirectIfAuthenticated
 {
+    /**
+     * A user the fortress keeps out is a guest here: it may sign in with an account that has access.
+     */
     public function handle(Request $request, Closure $next, string ...$guards): Response
     {
+        if (Guardian::auth()->check() && Guardian::cannotAccess(Guardian::user())) {
+            return $next($request);
+        }
+
         return parent::handle($request, $next, Guardian::getGuard());
     }
 

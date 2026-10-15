@@ -7,11 +7,9 @@ use Datalogix\Guardian\Features\LogoutFeature;
 
 trait HasLogout
 {
-    protected ?LogoutFeature $logoutFeature = null;
-
     public function getLogoutFeature(): LogoutFeature
     {
-        return $this->logoutFeature ??= new LogoutFeature($this);
+        return $this->getFeature(LogoutFeature::class);
     }
 
     public function logout(
@@ -28,13 +26,6 @@ trait HasLogout
             $response,
             $maxAttempts,
         );
-
-        return $this;
-    }
-
-    public function logoutRoutes(): static
-    {
-        $this->getLogoutFeature()->registerRoutesIfEnabled();
 
         return $this;
     }

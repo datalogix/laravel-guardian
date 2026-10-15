@@ -2,8 +2,6 @@
 
 namespace Datalogix\Guardian\Concerns;
 
-use Datalogix\Guardian\Http\Middleware\Authenticate;
-use Datalogix\Guardian\Http\Middleware\AuthenticateSession;
 use Datalogix\Guardian\Http\Middleware\DispatchServingGuardianEvent;
 
 trait HasModes
@@ -14,20 +12,19 @@ trait HasModes
 
         return $this
             // Lazy: id() may still change after the preset.
-            ->default(fn () => $this->getId() === 'default')
+            ->defaultUnlessChosen(fn () => $this->getId() === 'default')
             ->login()
             ->logout()
             ->passwordReset()
             ->passwordConfirmation()
-            ->middleware([DispatchServingGuardianEvent::class])
-            ->authMiddleware([Authenticate::class, AuthenticateSession::class]);
+            ->middleware([DispatchServingGuardianEvent::class]);
     }
 
     public function admin(?string $id = null): static
     {
         $id === null ? $this->presetId('admin') : $this->id($id);
 
-        return $this->basic()->path('admin');
+        return $this->basic()->pathUnlessChosen('admin');
     }
 
     public function product(?string $id = null): static

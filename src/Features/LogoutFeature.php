@@ -39,6 +39,8 @@ class LogoutFeature extends Feature
 
     public function registerRoutes(): void
     {
-        $this->registerRoute('any', $this->getRouteSlug(), $this->fortress->getAuthMiddleware());
+        // Without the middleware of the signed-in pages: a user the fortress keeps out, or that one of
+        // them refuses, must still be able to sign out. A guest is just sent on.
+        $this->registerRoute('any', $this->getRouteSlug());
     }
 }

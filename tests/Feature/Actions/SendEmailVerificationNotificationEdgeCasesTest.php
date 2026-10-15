@@ -5,7 +5,7 @@ namespace Datalogix\Guardian\Tests\Feature\Actions;
 use Datalogix\Guardian\Actions\SendEmailVerificationNotification;
 use Datalogix\Guardian\Exceptions\GuardianException;
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Model;
 

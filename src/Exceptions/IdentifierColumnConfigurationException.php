@@ -16,8 +16,8 @@ class IdentifierColumnConfigurationException extends GuardianException
     public static function missingEmailColumn(string $fortressId, string $modelClass): static
     {
         return new static(
-            "The Fortress [{$fortressId}] has SignUp, OAuth, password reset, or required email ".
-            "verification enabled, which require an [email] column, but the model [{$modelClass}] ".
+            "The Fortress [{$fortressId}] has features that e-mail users, like sign-up, password reset or required email ".
+            "verification, which require an [email] column, but the model [{$modelClass}] ".
             'has no [email] column/attribute. Add the column, or disable those features for this Fortress.'
         );
     }

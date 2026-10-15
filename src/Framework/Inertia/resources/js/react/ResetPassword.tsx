@@ -4,22 +4,20 @@ import Alert from './components/Alert'
 import AuthLayout from './components/AuthLayout'
 import Button from './components/Button'
 import Field from './components/Field'
-import { identifierField } from './components/identifier'
-import type { IdentifierKey } from './components/types'
+import type { IdentifierField } from './components/types'
 import { useTranslator } from './components/translate'
 
 interface Props {
-    identifierKey: IdentifierKey
+    identifier: IdentifierField
     token: string
     login: string
     status: string | null
     endpoints: { submit: string }
 }
 
-export default function ResetPassword({ identifierKey, token, login, status, endpoints }: Props) {
+export default function ResetPassword({ identifier, token, login, status, endpoints }: Props) {
     const t = useTranslator()
 
-    const identifier = identifierField(identifierKey, t)
     const { data, setData, post, processing, errors, reset } = useForm({ token, login, password: '', password_confirmation: '' })
 
     function submit(event: FormEvent) {

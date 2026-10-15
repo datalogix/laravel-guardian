@@ -3,7 +3,7 @@
 namespace Datalogix\Guardian\Tests\Feature\Concerns;
 
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 
 class HasLifecycleHooksTest extends TestCase
 {

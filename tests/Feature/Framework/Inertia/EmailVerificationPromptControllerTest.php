@@ -52,6 +52,9 @@ class EmailVerificationPromptControllerTest extends InertiaTestCase
         }
 
         $this->from('/email-verification/prompt')->inertiaPost('/email-verification/prompt')
-            ->assertSessionHas('status', fn (string $status) => str_starts_with($status, 'Too many attempts. Please try again in '));
+            ->assertSessionHas('status', fn (string $status) => str_starts_with($status, 'Too many attempts. Please try again in '))
+            ->assertSessionHas('status_type', 'danger');
+
+        $this->assertPage($this->inertiaGet('/email-verification/prompt'), 'Guardian/EmailVerificationPrompt', ['statusType' => 'danger']);
     }
 }

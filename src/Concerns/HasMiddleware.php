@@ -2,13 +2,18 @@
 
 namespace Datalogix\Guardian\Concerns;
 
+use Datalogix\Guardian\Http\Middleware\Authenticate;
+use Datalogix\Guardian\Http\Middleware\AuthenticateSession;
 use Datalogix\Guardian\Http\Middleware\SetUpFortress;
 
 trait HasMiddleware
 {
     protected array $middleware = [];
 
-    protected array $authMiddleware = [];
+    /**
+     * Whatever else is added: the signed-in pages are kept from guests unless `withoutMiddleware()` leaves these out.
+     */
+    protected array $authMiddleware = [Authenticate::class, AuthenticateSession::class];
 
     protected array $excludedMiddleware = [];
 
@@ -61,6 +66,14 @@ trait HasMiddleware
         return $this;
     }
 
+    /**
+     * For the application's own signed-in routes: sessions signed out elsewhere, or by a change of their fingerprint, end there too.
+     */
+    public function getAuthenticateSessionMiddleware(): string
+    {
+        return AuthenticateSession::class.":{$this->getId()}";
+    }
+
     public function getMiddleware(): array
     {
         $middleware = array_diff(
@@ -76,7 +89,7 @@ trait HasMiddleware
 
     public function getAuthMiddleware(): array
     {
-        return $this->authMiddleware;
+        return array_values(array_unique(array_diff($this->authMiddleware, $this->excludedMiddleware)));
     }
 
     public function pullPersistentMiddleware(): array

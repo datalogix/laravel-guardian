@@ -2,21 +2,23 @@
 
 namespace Datalogix\Guardian\Tests\Feature\Actions;
 
+use Datalogix\Guardian\Actions\ForgotPassword;
 use Datalogix\Guardian\Actions\SendEmailVerificationNotification;
 use Datalogix\Guardian\Actions\SignUp;
-use Datalogix\Guardian\Enums\AuthFlowResult;
 use Datalogix\Guardian\Enums\IdentifierKey;
 use Datalogix\Guardian\Exceptions\EmailVerificationThrottledException;
 use Datalogix\Guardian\Exceptions\SignUpException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\Auth\PostAuthenticationFlow;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
+use Datalogix\Guardian\Support\AuthenticationFlowResult;
+use Datalogix\Guardian\Support\PostAuthenticationFlow;
 use Datalogix\Guardian\Tests\Fixtures\DenyingUser;
-use Datalogix\Guardian\Tests\Fixtures\User;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\User;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
@@ -67,7 +69,7 @@ class SignUpActionTest extends TestCase
     {
         $result = app(SignUp::class)($this->validData());
 
-        $this->assertSame(AuthFlowResult::Authenticated, $result);
+        $this->assertEquals(AuthenticationFlowResult::authenticated(), $result);
         $this->assertDatabaseHas('users', ['email' => 'new@example.com']);
         $this->assertTrue(Guardian::isAuthenticated());
     }
@@ -168,20 +170,110 @@ class SignUpActionTest extends TestCase
     }
 
     #[WithFortresses('withTerms')]
-    public function test_rules_require_terms_acceptance_and_unique_email(): void
+    public function test_rules_require_terms_acceptance(): void
     {
-        $this->createUser(['email' => 'taken@example.com']);
-
-        $rules = SignUp::rules();
-
-        $validator = Validator::make(
-            $this->validData(['login' => 'taken@example.com', 'terms' => false]),
-            $rules
-        );
+        $validator = Validator::make($this->validData(['terms' => false]), SignUp::rules());
 
         $this->assertTrue($validator->fails());
         $this->assertArrayHasKey('terms', $validator->errors()->toArray());
-        $this->assertArrayHasKey('login', $validator->errors()->toArray());
+    }
+
+    public function test_a_taken_email_is_refused(): void
+    {
+        $this->createUser(['email' => 'taken@example.com']);
+
+        try {
+            app(SignUp::class)($this->validData(['login' => 'Taken@Example.com']));
+            $this->fail('The sign-up went through.');
+        } catch (SignUpException $exception) {
+            $this->assertSame([__('validation.unique', ['attribute' => __('Email')])], $exception->errors()['login']);
+        }
+    }
+
+    #[WithFortresses('identifiedByUsername')]
+    public function test_the_field_that_is_taken_is_the_one_told(): void
+    {
+        $this->createUser(['email' => 'first@example.com', 'username' => 'taken1']);
+
+        try {
+            app(SignUp::class)($this->validData(['login' => 'taken1', 'email' => 'second@example.com']));
+            $this->fail('The sign-up went through.');
+        } catch (SignUpException $exception) {
+            $this->assertSame([__('validation.unique', ['attribute' => __('Username')])], $exception->errors()['login']);
+        }
+
+        try {
+            app(SignUp::class)($this->validData(['login' => 'free123', 'email' => 'first@example.com']));
+            $this->fail('The sign-up went through.');
+        } catch (SignUpException $exception) {
+            $this->assertSame([__('validation.unique', ['attribute' => __('Email')])], $exception->errors()['email']);
+        }
+    }
+
+    #[WithFortresses('identifiedByUsername')]
+    public function test_a_login_taken_meanwhile_is_told_as_such(): void
+    {
+        $this->createUser(['email' => 'other@example.com', 'username' => 'racer1']);
+
+        // Taken after the check: only the unique index of the column sees it.
+        $signUp = new class(app(PostAuthenticationFlow::class)) extends SignUp
+        {
+            protected bool $checked = false;
+
+            protected function takenField(string $modelClass, array $attributes): ?string
+            {
+                if (! $this->checked) {
+                    $this->checked = true;
+
+                    return null;
+                }
+
+                return parent::takenField($modelClass, $attributes);
+            }
+        };
+
+        try {
+            $signUp($this->validData(['login' => 'racer1', 'email' => 'racer@example.com']));
+            $this->fail('The sign-up went through.');
+        } catch (SignUpException $exception) {
+            $this->assertSame([__('validation.unique', ['attribute' => __('Username')])], $exception->errors()['login']);
+        }
+    }
+
+    public function test_trying_taken_addresses_counts_against_the_limit(): void
+    {
+        $this->createUser(['email' => 'taken@example.com']);
+
+        for ($i = 0; $i < Guardian::getSignUpFeature()->getMaxAttempts(); $i++) {
+            try {
+                app(SignUp::class)($this->validData(['login' => 'taken@example.com']));
+            } catch (SignUpException) {
+                // Taken.
+            }
+        }
+
+        $this->expectRateLimitedBy(SignUpException::class);
+
+        app(SignUp::class)($this->validData(['login' => 'taken@example.com']));
+    }
+
+    public function test_one_address_cannot_try_login_after_login(): void
+    {
+        $maxAttempts = Guardian::getSignUpFeature()->getMaxAttempts();
+
+        for ($i = 0; $i < $maxAttempts * ForgotPassword::IP_ATTEMPTS_MULTIPLIER; $i++) {
+            $this->createUser(['email' => "taken{$i}@example.com"]);
+
+            try {
+                app(SignUp::class)($this->validData(['login' => "taken{$i}@example.com"]));
+            } catch (SignUpException) {
+                // Taken.
+            }
+        }
+
+        $this->expectRateLimitedBy(SignUpException::class);
+
+        app(SignUp::class)($this->validData(['login' => 'one-more@example.com']));
     }
 
     public function test_without_terms_to_link_to_none_are_asked_for(): void
@@ -217,9 +309,9 @@ class SignUpActionTest extends TestCase
     {
         // Without Laravel's own listener, Guardian sends the e-mail itself.
         Event::forget(Registered::class);
-        $this->app->bind(SendEmailVerificationNotification::class, fn () => new class
+        $this->app->bind(SendEmailVerificationNotification::class, fn () => new class extends SendEmailVerificationNotification
         {
-            public function __invoke(): bool
+            public function __invoke(Model $user): bool
             {
                 throw new EmailVerificationThrottledException(60);
             }

@@ -5,7 +5,7 @@ namespace Datalogix\Guardian\Tests\Feature\Framework\Inertia;
 use Datalogix\Guardian\Framework\FrameworkResolver;
 use Datalogix\Guardian\Framework\Inertia\InertiaAdapter;
 use Datalogix\Guardian\Framework\Inertia\InertiaServiceProvider;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use ReflectionMethod;
@@ -67,7 +67,7 @@ class InertiaServiceProviderTest extends TestCase
     {
         $base = dirname((new ReflectionMethod(InertiaAdapter::class, 'pages'))->getFileName()).'/resources/js';
 
-        $components = ['Alert', 'AuthLayout', 'Button', 'Checkbox', 'Field', 'OAuthProviders'];
+        $components = ['SignedInLayout', 'Alert', 'AuthLayout', 'Button', 'Checkbox', 'Field'];
 
         foreach ($components as $component) {
             $this->assertFileExists("{$base}/vue/components/{$component}.vue");
@@ -75,7 +75,6 @@ class InertiaServiceProviderTest extends TestCase
         }
 
         foreach (['vue', 'react'] as $stack) {
-            $this->assertFileExists("{$base}/{$stack}/components/identifier.ts");
             $this->assertFileExists("{$base}/{$stack}/components/types.ts");
         }
     }

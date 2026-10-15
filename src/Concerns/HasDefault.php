@@ -6,7 +6,7 @@ use Closure;
 
 trait HasDefault
 {
-    protected bool|Closure $isDefault = false;
+    protected bool|Closure|null $isDefault = null;
 
     public function default(bool|Closure $condition = true): static
     {
@@ -18,5 +18,15 @@ trait HasDefault
     public function isDefault(): bool
     {
         return (bool) value($this->isDefault);
+    }
+
+    /**
+     * For presets: what was chosen with default() wins, before or after them.
+     */
+    protected function defaultUnlessChosen(bool|Closure $condition): static
+    {
+        $this->isDefault ??= $condition;
+
+        return $this;
     }
 }

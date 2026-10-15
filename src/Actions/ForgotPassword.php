@@ -20,15 +20,13 @@ class ForgotPassword implements HasValidationRules
 
     public const GENERIC_STATUS = 'If an account exists for that login, we have emailed a password reset link.';
 
-    public const IP_ATTEMPTS_MULTIPLIER = 10;
-
     public function __invoke(array $data = [])
     {
         $credentials = $this->remapLoginField($data);
         $maxAttempts = Guardian::getForgotPasswordFeature()->getMaxAttempts();
         $onLockout = fn (int $seconds) => throw ResetPasswordException::rateLimited($seconds);
 
-        // Limited per login and per IP, so cycling logins does not get around it.
+        // Limited per IP on each login, and per IP whatever the login: cycling logins does not get around it.
         return $this->throttleAction(
             fn () => $this->throttleAction(
                 fn () => $this->sendResetLink($credentials),
@@ -37,13 +35,13 @@ class ForgotPassword implements HasValidationRules
                 $maxAttempts,
             ),
             $onLockout,
-            maxAttempts: is_int($maxAttempts) ? $maxAttempts * self::IP_ATTEMPTS_MULTIPLIER : $maxAttempts,
+            maxAttempts: $this->ipMaxAttempts($maxAttempts),
         );
     }
 
     protected function sendResetLink(array $credentials): string
     {
-        if (Guardian::passwordResetRevealsAccounts()) {
+        if (Guardian::shouldRevealAccountsOnPasswordReset()) {
             return $this->requestResetLink($credentials);
         }
 
@@ -57,16 +55,23 @@ class ForgotPassword implements HasValidationRules
 
     protected function requestResetLink(array $credentials): string
     {
-        return Password::broker(Guardian::getPasswordBroker())->sendResetLink(
+        $broker = Password::broker(Guardian::getPasswordBroker());
+        $user = $broker->getUser($credentials);
+
+        // Like an unknown login, before the broker: it would keep a token and answer that the link was sent.
+        if (! $user instanceof Authenticatable || Guardian::cannotAccess($user)) {
+            return Password::INVALID_USER;
+        }
+
+        return $broker->sendResetLink(
             $credentials,
             function (CanResetPassword|Authenticatable $user, string $token) {
-                if (Guardian::cannotAccess($user)) {
-                    return;
-                }
+                // After the response: sending takes time only for accounts that exist, which would tell them apart.
+                defer(function () use ($user, $token) {
+                    $user->sendPasswordResetNotification($token);
 
-                $user->sendPasswordResetNotification($token);
-
-                event(new PasswordResetLinkSent($user));
+                    event(new PasswordResetLinkSent($user));
+                }, always: true);
             },
         );
     }

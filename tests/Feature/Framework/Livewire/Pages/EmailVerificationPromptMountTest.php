@@ -4,7 +4,7 @@ namespace Datalogix\Guardian\Tests\Feature\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Livewire\Pages\EmailVerificationPrompt;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\Livewire;

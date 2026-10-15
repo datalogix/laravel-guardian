@@ -31,20 +31,24 @@ abstract class Feature
         $this->fortress = $fortress;
     }
 
+    /**
+     * Without arguments it is enabled with its defaults.
+     */
     public function configure(
-        string|Closure|array|false|null $routeAction,
-        ?string $routeSlug,
-        ?string $routeName,
-        string|Closure|null $response,
-        int|false|null $maxAttempts,
+        string|Closure|array|false|null $routeAction = null,
+        ?string $routeSlug = null,
+        ?string $routeName = null,
+        string|Closure|null $response = null,
+        int|false|null $maxAttempts = null,
         BackedEnum|string|null $layout = null,
     ): static {
+        // Only what is passed changes: a preset, or the same method again, keeps what was set before.
+        $this->routeAction = $routeAction ?? $this->routeAction;
+        $this->routeSlug = $routeSlug ?? $this->routeSlug ?? $this->defaultRouteSlug();
+        $this->routeName = $routeName ?? $this->routeName ?? $this->defaultRouteName();
+        $this->response = $response ?? $this->response ?? $this->defaultResponse();
+        $this->maxAttempts = $maxAttempts ?? ($this->configured ? $this->maxAttempts : $this->defaultMaxAttempts());
         $this->configured = true;
-        $this->routeAction = $routeAction;
-        $this->routeSlug = $routeSlug ?? $this->defaultRouteSlug();
-        $this->routeName = $routeName ?? $this->defaultRouteName();
-        $this->response = $response ?? $this->defaultResponse();
-        $this->maxAttempts = $maxAttempts ?? $this->defaultMaxAttempts();
 
         if ($layout) {
             $this->fortress->layoutForPage($this->pageName(), $layout);
@@ -95,6 +99,14 @@ abstract class Feature
         return $this->maxAttempts;
     }
 
+    /**
+     * A page of a signed-in user, like those of the account: it gets the layout of `signedInLayout()`.
+     */
+    public function usesSignedInLayout(): bool
+    {
+        return false;
+    }
+
     public function hasFeature(): bool
     {
         $routeAction = $this->getRouteAction();
@@ -142,9 +154,12 @@ abstract class Feature
         $this->fortress->getFrameworkAdapter()->registerPageRoutes($this, $middleware);
     }
 
-    protected function throttleMiddleware(): ?string
+    protected function throttleMiddleware(?int $maxAttempts = null): ?string
     {
-        return $this->getMaxAttempts() ? 'throttle:'.$this->getMaxAttempts().',1' : null;
+        $maxAttempts ??= $this->getMaxAttempts() ?: null;
+
+        // Prefixed: without it, every route throttled the same way counts the same requests of an IP.
+        return $maxAttempts ? "throttle:{$maxAttempts},1,guardian:{$this->fortress->getId()}:{$this->pageName()}:" : null;
     }
 
     abstract protected function defaultRouteAction();

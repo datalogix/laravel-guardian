@@ -7,7 +7,7 @@ use Datalogix\Guardian\Framework\Livewire\Layout;
 use Datalogix\Guardian\Framework\Livewire\Pages\Login;
 use Datalogix\Guardian\Framework\Livewire\Pages\SignUp;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use PHPUnit\Framework\Attributes\Group;
 use ReflectionMethod;
 

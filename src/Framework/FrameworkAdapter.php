@@ -16,6 +16,11 @@ interface FrameworkAdapter
 
     public function pageAction(string $page): string;
 
+    /**
+     * @param  array<string, class-string>  $pages  Page name => the class showing it with this front-end.
+     */
+    public function addPages(array $pages): static;
+
     public function registerPageRoutes(Feature $feature, array|string $middleware): void;
 
     public function registerFortress(Fortress $fortress): void;
@@ -24,5 +29,5 @@ interface FrameworkAdapter
 
     public function redirect(string $path, bool $intended = false, bool $navigate = true): mixed;
 
-    public function notify(string $message, ?string $type = null): void;
+    public function notify(string $message, ?string $type = null, array $replace = []): void;
 }

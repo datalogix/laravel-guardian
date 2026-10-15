@@ -6,7 +6,9 @@ use Closure;
 use Datalogix\Guardian\Framework\Livewire\Layout;
 use Datalogix\Guardian\Framework\Livewire\LivewireAdapter;
 use Datalogix\Guardian\Guardian;
+use Datalogix\Guardian\Response\Notifier;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 abstract class Page extends Component
@@ -15,15 +17,17 @@ abstract class Page extends Component
 
     protected string $pageName;
 
+    protected string $pageView;
+
     public function render()
     {
-        return view($this->getView(), $this->getViewData())
+        return view($this->getView(), [...$this->getViewData(), ...Guardian::getPageProps($this->getPageName())])
             ->layout($this->getLayout(), $this->getLayoutData());
     }
 
     protected function getView(): string
     {
-        return $this->view ??= app(LivewireAdapter::class)->viewFor($this->getPageName(), Guardian::getCurrentOrDefaultFortress());
+        return $this->pageView ??= app(LivewireAdapter::class)->viewFor($this->getPageName(), Guardian::getCurrentOrDefaultFortress());
     }
 
     protected function getPageName()
@@ -36,7 +40,7 @@ abstract class Page extends Component
 
     protected function getLayout(): string
     {
-        return static::$layout ?? Guardian::getLayoutForPage($this->getPageName()) ?? Layout::Simple->value;
+        return static::$layout ?? Guardian::getLayoutForPage($this->getPageName(), Guardian::isAuthenticated()) ?? Layout::Simple->value;
     }
 
     protected function getViewData(): array
@@ -46,7 +50,10 @@ abstract class Page extends Component
 
     protected function getLayoutData(): array
     {
-        return [];
+        return [
+            'page' => $this->getPageName(),
+            ...Guardian::getPageProps($this->getPageName()),
+        ];
     }
 
     /**
@@ -59,5 +66,13 @@ abstract class Page extends Component
         } finally {
             $this->reset(...$properties);
         }
+    }
+
+    /**
+     * For an error of an action the page has no field to show it under.
+     */
+    protected function notifyFailure(ValidationException $exception): void
+    {
+        Notifier::notify(collect($exception->errors())->flatten()->first(), 'danger');
     }
 }

@@ -6,9 +6,10 @@ use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Livewire\ComponentCache;
 use Datalogix\Guardian\Framework\Livewire\LivewireAdapter;
 use Datalogix\Guardian\Framework\Livewire\Pages\Login;
-use Datalogix\Guardian\Framework\Livewire\Pages\OAuthCompleteRegistration;
-use Datalogix\Guardian\Http\Controllers\OAuthController;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\Guardian\Framework\Livewire\Pages\SignUp;
+use Datalogix\Guardian\Http\Controllers\EmailVerificationController;
+use Datalogix\Guardian\Http\Controllers\LogoutController;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use PHPUnit\Framework\Attributes\Group;
 use ReflectionProperty;
 
@@ -24,21 +25,21 @@ class LivewireComponentsTest extends TestCase
 
     public function test_components_are_discovered_from_the_enabled_features(): void
     {
-        $fortress = Fortress::make()->livewire()->basic('pages')->oauth(providers: ['github']);
+        $fortress = Fortress::make()->livewire()->basic('pages')->signUp();
 
         $components = (new LivewireAdapter)->components($fortress);
 
         $this->assertContains(Login::class, $components);
-        $this->assertContains(OAuthCompleteRegistration::class, $components);
+        $this->assertContains(SignUp::class, $components);
     }
 
     public function test_route_actions_that_are_not_livewire_components_are_ignored(): void
     {
         $fortress = Fortress::make()->livewire()->id('mixed')
             ->login(routeAction: fn () => 'a closure')
-            ->signUp(routeAction: OAuthController::class)
+            ->signUp(routeAction: LogoutController::class)
             ->passwordReset(
-                forgotPasswordRouteAction: [OAuthController::class, 'redirect'],
+                forgotPasswordRouteAction: [EmailVerificationController::class, '__invoke'],
                 resetPasswordRouteAction: false,
             )
             ->logout();

@@ -2,14 +2,18 @@
 
 namespace Datalogix\Guardian\Tests\Feature\Framework\Inertia;
 
+use Datalogix\Guardian\Exceptions\FrameworkConfigurationException;
 use Datalogix\Guardian\Fortress;
+use Datalogix\Guardian\FortressRegistry;
 use Datalogix\Guardian\Framework\Inertia\Controllers\LoginController;
-use Datalogix\Guardian\Framework\Inertia\Controllers\TwoFactorSetupController;
 use Datalogix\Guardian\Framework\Inertia\InertiaAdapter;
 use Datalogix\Guardian\Framework\Livewire\LivewireAdapter;
 use Datalogix\Guardian\Framework\Livewire\Pages\Login as LivewireLogin;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\Guardian\Tests\Fixtures\Features\ThrottledPageFeature;
+use Datalogix\Guardian\Tests\Fixtures\Inertia\EndpointsPageController;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -19,7 +23,7 @@ class InertiaRoutesTest extends TestCase
     protected function fortresses(): array
     {
         return [
-            Fortress::make()->inertia()->basic()->twoFactor(),
+            Fortress::make()->inertia()->basic(),
         ];
     }
 
@@ -40,7 +44,7 @@ class InertiaRoutesTest extends TestCase
         $this->assertSame('login', $submit->uri());
         $this->assertSame(LoginController::class.'@submit', $submit->getActionName());
 
-        foreach (['auth.password.request', 'auth.password.reset', 'auth.password.confirm', 'auth.two-factor.challenge'] as $page) {
+        foreach (['auth.password.request', 'auth.password.reset', 'auth.password.confirm'] as $page) {
             $this->assertNotNull(Route::getRoutes()->getByName("{$page}.submit"), "{$page}.submit is not registered");
         }
     }
@@ -55,27 +59,56 @@ class InertiaRoutesTest extends TestCase
         $this->assertSame('reset-password', $submit->uri());
     }
 
-    public function test_two_factor_setup_registers_all_of_its_endpoints(): void
+    protected function withEndpoints(): array
     {
-        foreach (array_keys(TwoFactorSetupController::endpoints()) as $endpoint) {
+        return [Fortress::make()->inertia()->basic()->passwordUpdate(routeAction: EndpointsPageController::class)];
+    }
+
+    #[WithFortresses('withEndpoints')]
+    public function test_a_page_registers_all_of_its_endpoints(): void
+    {
+        foreach (array_keys(EndpointsPageController::endpoints()) as $endpoint) {
             $this->assertNotNull(
-                Route::getRoutes()->getByName("auth.two-factor.setup.{$endpoint}"),
-                "auth.two-factor.setup.{$endpoint} is not registered"
+                Route::getRoutes()->getByName("auth.account.password.{$endpoint}"),
+                "auth.account.password.{$endpoint} is not registered"
             );
         }
 
-        $destroy = Route::getRoutes()->getByName('auth.two-factor.setup.trusted-devices.destroy');
+        $destroy = Route::getRoutes()->getByName('auth.account.password.destroy');
 
-        $this->assertSame(['device' => '[0-9]+'], $destroy->wheres);
+        $this->assertSame(['item' => '[0-9]+'], $destroy->wheres);
         $this->assertSame(['DELETE'], $destroy->methods());
     }
 
+    #[WithFortresses('withEndpoints')]
     public function test_endpoints_keep_the_page_middleware(): void
     {
-        $page = Route::getRoutes()->getByName('auth.two-factor.setup');
-        $prepare = Route::getRoutes()->getByName('auth.two-factor.setup.prepare');
+        $page = Route::getRoutes()->getByName('auth.account.password');
+        $destroyAll = Route::getRoutes()->getByName('auth.account.password.destroy-all');
 
-        $this->assertSame($page->middleware(), $prepare->middleware());
+        $this->assertSame($page->middleware(), $destroyAll->middleware());
+    }
+
+    protected function withThrottledPage(): array
+    {
+        $fortress = Fortress::make()->inertia()->basic()->feature(ThrottledPageFeature::class);
+        $fortress->getFeature(ThrottledPageFeature::class)->configure();
+
+        return [$fortress];
+    }
+
+    #[WithFortresses('withThrottledPage')]
+    public function test_neither_a_page_nor_its_endpoints_are_throttled(): void
+    {
+        $page = Route::getRoutes()->getByName('throttled');
+        $destroy = Route::getRoutes()->getByName('throttled.destroy');
+
+        foreach ([$page, $destroy] as $route) {
+            $middleware = array_diff($route->gatherMiddleware(), $route->excludedMiddleware());
+
+            $this->assertSame([], array_filter($middleware, fn ($name) => str_starts_with($name, 'throttle:')));
+            $this->assertContains(Guardian::getAuthMiddleware()[0], $middleware);
+        }
     }
 
     #[Group('livewire')]
@@ -98,7 +131,7 @@ class InertiaRoutesTest extends TestCase
     {
         $fortress = Fortress::make()->id('custom')->inertia()->login(routeAction: fn () => 'custom');
 
-        Route::name('custom.')->group(fn () => $fortress->loginRoutes());
+        Route::name('custom.')->group(fn () => $fortress->getLoginFeature()->registerRoutesIfEnabled());
         Route::getRoutes()->refreshNameLookups();
 
         $this->assertNotNull(Route::getRoutes()->getByName('custom.auth.login'));
@@ -112,8 +145,7 @@ class InertiaRoutesTest extends TestCase
         $this->assertSame('Guardian/Login', InertiaAdapter::component('login'));
         $this->assertSame('Guardian/Login', InertiaAdapter::component('login', $default));
         $this->assertSame('Guardian/SignUp', InertiaAdapter::component('sign-up', $default));
-        $this->assertSame('Guardian/TwoFactorSetup', InertiaAdapter::component('two-factor-setup', $default));
-        $this->assertSame('Guardian/OAuthCompleteRegistration', InertiaAdapter::component('oauth-complete-registration', $default));
+        $this->assertSame('Guardian/UpdatePassword', InertiaAdapter::component('update-password', $default));
     }
 
     public function test_a_fortress_can_change_the_prefix_of_its_components(): void
@@ -130,5 +162,16 @@ class InertiaRoutesTest extends TestCase
 
         $this->assertSame('Custom/Entrar', InertiaAdapter::component('login', $fortress));
         $this->assertSame('Auth/SignUp', InertiaAdapter::component('sign-up', $fortress));
+    }
+
+    public function test_layouts_are_refused_as_the_inertia_pages_choose_their_own(): void
+    {
+        $registry = new FortressRegistry;
+        $registry->register(Fortress::make()->inertia()->basic()->layout('split'));
+
+        $this->expectException(FrameworkConfigurationException::class);
+        $this->expectExceptionMessage(FrameworkConfigurationException::layoutsUnsupported('default')->getMessage());
+
+        $registry->validate();
     }
 }

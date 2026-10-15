@@ -3,14 +3,14 @@
 namespace Datalogix\Guardian\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Actions\ForgotPassword as ForgotPasswordAction;
-use Datalogix\Guardian\Enums\IdentifierKey;
+use Datalogix\Guardian\Contracts\Identifier;
 use Datalogix\Guardian\Guardian;
 use Livewire\Attributes\Locked;
 
 class ForgotPassword extends Page
 {
-    #[Locked()]
-    public IdentifierKey $identifierKey;
+    #[Locked]
+    public Identifier $identifierKey;
 
     public string $login = '';
 

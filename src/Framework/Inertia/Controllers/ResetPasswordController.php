@@ -16,7 +16,7 @@ class ResetPasswordController extends PageController
     protected function props(Request $request): array
     {
         return [
-            'identifierKey' => Guardian::getIdentifierKey()->value,
+            'identifier' => $this->identifier(),
             'token' => (string) ($request->route('token') ?? $request->string('token')),
             'login' => $request->string('login')->toString(),
         ];

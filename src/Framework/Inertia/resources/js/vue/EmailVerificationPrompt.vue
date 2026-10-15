@@ -29,9 +29,8 @@ function resend() {
             <Button type="submit" full :processing="form.processing">{{ t('Resend verification email') }}</Button>
         </form>
 
-        <template #footer>
+        <template v-if="logoutUrl" #footer>
             <Link
-                v-if="logoutUrl"
                 :href="logoutUrl"
                 method="post"
                 as="button"

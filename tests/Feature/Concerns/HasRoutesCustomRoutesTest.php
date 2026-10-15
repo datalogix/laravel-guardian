@@ -3,7 +3,7 @@
 namespace Datalogix\Guardian\Tests\Feature\Concerns;
 
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Route;
 
 class HasRoutesCustomRoutesTest extends TestCase
@@ -13,7 +13,7 @@ class HasRoutesCustomRoutesTest extends TestCase
         return [
             Fortress::make()->basic()
                 ->routes(fn () => Route::get('custom-public', fn () => 'public-ok')->name('custom-public'))
-                ->routes(fn () => Route::get('custom-auth', fn () => 'auth-ok')->name('custom-auth'), requiresAuth: true),
+                ->authenticatedRoutes(fn () => Route::get('custom-auth', fn () => 'auth-ok')->name('custom-auth')),
         ];
     }
 

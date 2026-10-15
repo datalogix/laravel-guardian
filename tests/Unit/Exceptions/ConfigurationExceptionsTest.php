@@ -11,9 +11,6 @@ use Datalogix\Guardian\Exceptions\IdentifierValueMissingException;
 use Datalogix\Guardian\Exceptions\MultipleDefaultFortressesException;
 use Datalogix\Guardian\Exceptions\NoDefaultFortressSetException;
 use Datalogix\Guardian\Exceptions\NoFortressRegisteredException;
-use Datalogix\Guardian\Exceptions\OAuthConfigurationException;
-use Datalogix\Guardian\Exceptions\OAuthProviderNotConfiguredException;
-use Datalogix\Guardian\Exceptions\TwoFactorSecretDecryptionException;
 use Datalogix\Guardian\Exceptions\UnsupportedAuthGuardException;
 use PHPUnit\Framework\TestCase;
 
@@ -42,7 +39,6 @@ class ConfigurationExceptionsTest extends TestCase
         $this->assertStringContainsString('without an `id()`', FortressIdException::missing()->getMessage());
         $this->assertStringContainsString('[default]', FortressIdException::duplicateInRegistry('default')->getMessage());
         $this->assertStringContainsString('20', FortressIdException::tooLong('a-very-long-id', 20)->getMessage());
-        $this->assertStringContainsString('[web]', FortressIdException::guardTooLong('web', 20)->getMessage());
     }
 
     public function test_framework_configuration_exception(): void
@@ -87,31 +83,6 @@ class ConfigurationExceptionsTest extends TestCase
         $this->assertStringContainsString('No fortresses have been registered', NoFortressRegisteredException::make()->getMessage());
     }
 
-    public function test_oauth_configuration_exception_socialite_not_installed(): void
-    {
-        $exception = OAuthConfigurationException::socialiteNotInstalled('default');
-
-        $this->assertInstanceOf(GuardianException::class, $exception);
-        $this->assertStringContainsString('[default]', $exception->getMessage());
-        $this->assertStringContainsString('composer require laravel/socialite', $exception->getMessage());
-    }
-
-    public function test_oauth_provider_not_configured_exception(): void
-    {
-        $exception = OAuthProviderNotConfiguredException::make('default', 'github');
-
-        $this->assertStringContainsString('[default]', $exception->getMessage());
-        $this->assertStringContainsString('[github]', $exception->getMessage());
-    }
-
-    public function test_two_factor_secret_decryption_exception(): void
-    {
-        $exception = new TwoFactorSecretDecryptionException('boom');
-
-        $this->assertInstanceOf(GuardianException::class, $exception);
-        $this->assertSame('boom', $exception->getMessage());
-    }
-
     public function test_unsupported_auth_guard_exception(): void
     {
         $forGuard = UnsupportedAuthGuardException::forGuard('web', 'FooGuard');
@@ -120,5 +91,9 @@ class ConfigurationExceptionsTest extends TestCase
 
         $forProvider = UnsupportedAuthGuardException::forProvider('web', 'FooProvider');
         $this->assertStringContainsString('[FooProvider]', $forProvider->getMessage());
+
+        $nameTooLong = UnsupportedAuthGuardException::nameTooLong('web', 20);
+        $this->assertStringContainsString('[web]', $nameTooLong->getMessage());
+        $this->assertStringContainsString('20', $nameTooLong->getMessage());
     }
 }

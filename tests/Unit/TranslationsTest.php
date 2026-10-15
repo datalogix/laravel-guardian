@@ -45,12 +45,6 @@ class TranslationsTest extends TestCase
             }
         }
 
-        // The labels of the login identifier reach t() through identifier.ts.
-        foreach (glob(self::PAGES.'/*/components/identifier.ts') as $file) {
-            preg_match_all("/label: '([^']+)'/", file_get_contents($file), $matches);
-            array_push($lines, ...$matches[1]);
-        }
-
         $lines = array_values(array_unique($lines));
         sort($lines);
 
@@ -95,6 +89,6 @@ class TranslationsTest extends TestCase
     {
         // Guards the scan above against a path that no longer matches anything.
         $this->assertContains('Sign in', static::pageLines());
-        $this->assertContains('Remember this device for :days days', static::pageLines());
+        $this->assertContains('Enter your current password, then choose a new one.', static::pageLines());
     }
 }

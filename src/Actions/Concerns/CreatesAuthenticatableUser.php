@@ -6,7 +6,7 @@ use Closure;
 use Datalogix\Guardian\Actions\SendEmailVerificationNotification;
 use Datalogix\Guardian\Exceptions\EmailVerificationThrottledException;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\Auth\FrameworkVerificationListener;
+use Datalogix\Guardian\Support\FrameworkVerificationListener;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Database\Eloquent\MassAssignmentException;
 use Illuminate\Database\Eloquent\Model;
@@ -18,8 +18,8 @@ trait CreatesAuthenticatableUser
         string $modelClass,
         array $attributes,
         Closure $cannotAccessException,
-        Closure $queryExceptionHandler,
-        Closure $massAssignmentExceptionHandler,
+        Closure $uniqueViolationException,
+        Closure $massAssignmentException,
         array $guardianAttributes = [],
     ): Model {
         try {
@@ -31,6 +31,8 @@ trait CreatesAuthenticatableUser
                     throw $cannotAccessException();
                 }
 
+                app(SendEmailVerificationNotification::class)->ensureCanBeSentTo($user);
+
                 $user->save();
 
                 return $user;
@@ -38,11 +40,11 @@ trait CreatesAuthenticatableUser
         } catch (UniqueConstraintViolationException $exception) {
             report($exception);
 
-            throw $queryExceptionHandler($exception);
+            throw $uniqueViolationException($exception);
         } catch (MassAssignmentException $exception) {
             report($exception);
 
-            throw $massAssignmentExceptionHandler($exception);
+            throw $massAssignmentException($exception);
         }
     }
 

@@ -2,8 +2,8 @@
 
 namespace Datalogix\Guardian\Tests\Feature\Support;
 
-use Datalogix\Guardian\Support\Auth\FrameworkVerificationListener;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\Guardian\Support\FrameworkVerificationListener;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
 use Illuminate\Support\Facades\Event;

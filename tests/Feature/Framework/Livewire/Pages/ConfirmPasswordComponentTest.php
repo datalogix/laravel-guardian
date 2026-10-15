@@ -3,7 +3,7 @@
 namespace Datalogix\Guardian\Tests\Feature\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Framework\Livewire\Pages\ConfirmPassword;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Group;

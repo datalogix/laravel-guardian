@@ -1,32 +1,23 @@
 <script setup lang="ts">
-import { Link, useForm, usePage } from '@inertiajs/vue3'
-import { computed } from 'vue'
-import Alert from './components/Alert.vue'
+import { Link, useForm } from '@inertiajs/vue3'
 import AuthLayout from './components/AuthLayout.vue'
 import Button from './components/Button.vue'
 import Checkbox from './components/Checkbox.vue'
 import Field from './components/Field.vue'
-import { identifierField } from './components/identifier'
-import OAuthProviders from './components/OAuthProviders.vue'
-import type { IdentifierKey, OAuthProvider, PageErrors } from './components/types'
+import type { IdentifierField } from './components/types'
 import { useTranslator } from './components/translate'
 
 const t = useTranslator()
 
 const props = defineProps<{
-    identifierKey: IdentifierKey
+    identifier: IdentifierField
     forgotPasswordUrl: string | null
     signUpUrl: string | null
-    oauthProviders: OAuthProvider[]
     status: string | null
     endpoints: { submit: string }
 }>()
 
-const identifier = identifierField(props.identifierKey, t)
 const form = useForm({ login: '', password: '', remember: false })
-
-const page = usePage<{ errors: PageErrors }>()
-const providerError = computed(() => page.props.errors?.oauth)
 
 function submit() {
     form.post(props.endpoints.submit, { onFinish: () => form.reset('password') })
@@ -35,8 +26,6 @@ function submit() {
 
 <template>
     <AuthLayout :title="t('Sign in')" :description="t('Enter your details to access your account')" :status="status">
-        <Alert v-if="providerError" variant="error">{{ providerError }}</Alert>
-
         <form class="space-y-4" @submit.prevent="submit">
             <Field
                 v-model="form.login"
@@ -71,15 +60,11 @@ function submit() {
             <Button type="submit" full :processing="form.processing">{{ t('Sign in') }}</Button>
         </form>
 
-        <OAuthProviders :providers="oauthProviders" />
-
-        <template #footer>
-            <template v-if="signUpUrl">
-                {{ t("Don't have an account?") }}
-                <Link :href="signUpUrl" class="font-medium text-zinc-900 underline underline-offset-4 hover:no-underline dark:text-zinc-100">
-                    {{ t('Sign up') }}
-                </Link>
-            </template>
+        <template v-if="signUpUrl" #footer>
+            {{ t("Don't have an account?") }}
+            <Link :href="signUpUrl" class="font-medium text-zinc-900 underline underline-offset-4 hover:no-underline dark:text-zinc-100">
+                {{ t('Sign up') }}
+            </Link>
         </template>
     </AuthLayout>
 </template>

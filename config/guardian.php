@@ -40,78 +40,67 @@ return [
     /**
      * 🔌 Database Connection.
      *
-     * Connection of the trusted devices and OAuth identities tables (`null` uses the default).
-     * The two-factor columns stay on the connection of each users table.
+     * Connection of the tables of the plugins (`null` uses the default).
+     * The user columns stay on the connection of each users table.
      */
     'database_connection' => env('GUARDIAN_DB_CONNECTION'),
 
     /**
      * 📋 Tables.
      *
-     * - `users` – Tables that get the two-factor columns. `null` uses the table of the model
+     * - `users` – Tables that get the user columns of the plugins. `null` uses the table of the model
      *   each fortress signs in; or list table names and model classes.
-     * - `two_factor_trusted_devices`, `oauth_identities` – Guardian's own tables.
      *
-     * Users with UUID or ULID keys need `Schema::morphUsingUuids()` or `morphUsingUlids()`
-     * before migrating. Don't rename the tables after migrating: the rollback reads these names.
+     * Don't rename the tables after migrating: the rollback reads these names.
      */
     'tables' => [
         'users' => null,
-        'two_factor_trusted_devices' => 'two_factor_trusted_devices',
-        'oauth_identities' => 'oauth_identities',
-    ],
-
-    /**
-     * 🔐 Two-Factor Columns.
-     *
-     * Store the encrypted secret, the hashed recovery codes and when two-factor was confirmed.
-     * Add the secret and recovery codes to the `$hidden` of your user models.
-     *
-     * Laravel Fortify uses the same names with another format: if you use it, choose others.
-     * Don't rename the columns after migrating: the rollback reads these names.
-     */
-    'columns' => [
-        'secret' => 'two_factor_secret',
-        'recovery_codes' => 'two_factor_recovery_codes',
-        'confirmed_at' => 'two_factor_confirmed_at',
     ],
 
     /**
      * 🚦 Cache Store.
      *
-     * Keeps the security counters: rate limits, code attempts and used authenticator codes.
+     * Keeps the security counters, like rate limits, of Guardian and of its plugins.
      * Must be shared by every server and count atomically (redis, database, memcached...),
      * or the limits can be bypassed. `null` uses the application's stores.
      */
     'cache_store' => env('GUARDIAN_CACHE_STORE'),
 
     /**
-     * ✉️ Two-Factor Code Delivery.
+     * ✉️ Queues.
      *
-     * Queue of the codes sent by e-mail and SMS (`null` uses the defaults).
-     * Codes expire quickly: use a queue slower jobs don't hold up, or the `sync` connection.
+     * Where the plugins queue their e-mails (`null` uses the defaults).
+     * `codes`: what expires within minutes, like links and codes.
+     * Use a queue slower jobs don't hold up, or the `sync` connection.
+     * `mail`: the rest, like those telling of the security events.
      */
-    'two_factor_codes' => [
-        'connection' => env('GUARDIAN_TWO_FACTOR_CODES_CONNECTION'),
-        'queue' => env('GUARDIAN_TWO_FACTOR_CODES_QUEUE'),
+    'queues' => [
+        'codes' => [
+            'connection' => env('GUARDIAN_CODES_QUEUE_CONNECTION'),
+            'queue' => env('GUARDIAN_CODES_QUEUE'),
+        ],
+        'mail' => [
+            'connection' => env('GUARDIAN_MAIL_QUEUE_CONNECTION'),
+            'queue' => env('GUARDIAN_MAIL_QUEUE'),
+        ],
     ],
 
     /**
-     * 📱 Authenticator Issuer.
+     * 🧹 Pruning.
      *
-     * The name authenticator apps show next to the account (`null` uses `app.name`).
-     * Only affects the codes set up after it changes.
+     * `guardian:prune` deletes, every day, what the tables of the plugins no longer need. Set `schedule` to
+     * `false` to schedule it yourself.
      */
-    'totp_issuer' => env('GUARDIAN_TOTP_ISSUER'),
+    'prune' => [
+        'schedule' => (bool) env('GUARDIAN_PRUNE', true),
+    ],
 
     /**
-     * 🧹 Trusted Device Pruning.
+     * 🗑️ Deleted Users.
      *
-     * Deletes expired devices, and revoked ones older than `days`, every day.
-     * Set `enabled` to `false` to schedule `guardian:prune-trusted-devices` yourself.
+     * Deletes what the plugins keep about a user, once the user model is deleted, or force deleted with soft
+     * deletes: a soft deleted one loses only the secrets the plugins keep.
+     * Set to `false` to call `Guardian::forgetUser($user)` yourself.
      */
-    'prune_trusted_devices' => [
-        'enabled' => (bool) env('GUARDIAN_PRUNE_TRUSTED_DEVICES', true),
-        'days' => (int) env('GUARDIAN_PRUNE_TRUSTED_DEVICES_DAYS', 30),
-    ],
+    'forget_deleted_users' => (bool) env('GUARDIAN_FORGET_DELETED_USERS', true),
 ];

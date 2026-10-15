@@ -8,13 +8,11 @@ use Datalogix\Guardian\Features\SignUpFeature;
 
 trait HasSignUp
 {
-    protected ?SignUpFeature $signUpFeature = null;
-
     protected string|Closure|null $signUpTermsUrl = null;
 
     public function getSignUpFeature(): SignUpFeature
     {
-        return $this->signUpFeature ??= new SignUpFeature($this);
+        return $this->getFeature(SignUpFeature::class);
     }
 
     public function signUp(
@@ -35,7 +33,7 @@ trait HasSignUp
             $layout,
         );
 
-        $this->signUpTermsUrl = $termsUrl;
+        $this->signUpTermsUrl = $termsUrl ?? $this->signUpTermsUrl;
 
         return $this;
     }
@@ -45,13 +43,6 @@ trait HasSignUp
         $url = value($this->signUpTermsUrl);
 
         return filled($url) ? $url : null;
-    }
-
-    public function signUpRoutes(): static
-    {
-        $this->getSignUpFeature()->registerRoutesIfEnabled();
-
-        return $this;
     }
 
     public function signUpUrl(): ?string

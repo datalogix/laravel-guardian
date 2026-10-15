@@ -11,8 +11,12 @@
         <testsuite name="Feature">
             <directory suffix="Test.php">./tests/Feature</directory>
         </testsuite>
+        <testsuite name="Tallkit">
+            <directory suffix="Test.php">./tests/Tallkit</directory>
+        </testsuite>
     </testsuites>
     <php>
+        <ini name="memory_limit" value="1G"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
     </php>
     <coverage>

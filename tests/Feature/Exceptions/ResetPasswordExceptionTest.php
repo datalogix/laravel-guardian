@@ -3,7 +3,7 @@
 namespace Datalogix\Guardian\Tests\Feature\Exceptions;
 
 use Datalogix\Guardian\Exceptions\ResetPasswordException;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Validation\ValidationException;
 
 class ResetPasswordExceptionTest extends TestCase

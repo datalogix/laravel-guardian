@@ -3,8 +3,8 @@
 namespace Datalogix\Guardian\Tests\Feature\Concerns;
 
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Tests\Fixtures\OtherConnectionAdmin;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Fixtures\OtherConnectionAdmin;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\DB;
 
 class HasDatabaseTransactionsTest extends TestCase
@@ -24,7 +24,7 @@ class HasDatabaseTransactionsTest extends TestCase
         $this->assertSame(0, $level);
     }
 
-    public function test_the_transaction_is_on_the_connection_of_the_users(): void
+    public function test_the_transaction_is_on_the_connections_of_the_users_and_of_guardians_tables(): void
     {
         config([
             'database.connections.admins' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''],
@@ -37,6 +37,7 @@ class HasDatabaseTransactionsTest extends TestCase
             'default' => DB::transactionLevel(),
         ]);
 
-        $this->assertSame(['admins' => 1, 'default' => 0], $levels);
+        // Guardian's tables are on the default connection.
+        $this->assertSame(['admins' => 1, 'default' => 1], $levels);
     }
 }

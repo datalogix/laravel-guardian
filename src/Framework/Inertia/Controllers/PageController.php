@@ -33,6 +33,19 @@ abstract class PageController
         return [];
     }
 
+    /**
+     * The `identifier` prop of a page with the login field: its key and how to show it.
+     *
+     * @return array<string, mixed>
+     */
+    protected function identifier(): array
+    {
+        $identifier = Guardian::getIdentifierKey();
+
+        // Without what it leaves out, like no placeholder.
+        return array_filter(['key' => $identifier->value, ...$identifier->field()], fn (mixed $value) => $value !== null);
+    }
+
     public function __invoke(Request $request)
     {
         return $this->render($request);
@@ -42,9 +55,13 @@ abstract class PageController
     {
         return Inertia::render(InertiaAdapter::component(static::page(), Guardian::getCurrentOrDefaultFortress()), [
             'status' => session('status'),
+            'statusType' => session('status_type'),
             'endpoints' => $this->endpointUrls(),
             'translations' => $this->translations(),
+            'slots' => Guardian::getInertiaSlots(static::page()),
+            'guardianPage' => static::page(),
             ...$this->props($request),
+            ...Guardian::getPageProps(static::page()),
         ]);
     }
 
@@ -84,16 +101,6 @@ abstract class PageController
         }
 
         return $urls;
-    }
-
-    protected function oauthProviders(): array
-    {
-        $feature = Guardian::getOAuthFeature();
-
-        return array_map(fn (string $provider) => [
-            'name' => $provider,
-            'url' => $feature->getRedirectUrl($provider),
-        ], Guardian::getOAuthProviders());
     }
 
     /**

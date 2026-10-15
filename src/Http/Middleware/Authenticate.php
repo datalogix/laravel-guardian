@@ -3,10 +3,13 @@
 namespace Datalogix\Guardian\Http\Middleware;
 
 use Datalogix\Guardian\Guardian;
+use Datalogix\Guardian\Http\Concerns\RedirectsToSignIn;
 use Illuminate\Auth\Middleware\Authenticate as BaseAuthenticate;
 
 class Authenticate extends BaseAuthenticate
 {
+    use RedirectsToSignIn;
+
     protected function authenticate($request, array $guards): void
     {
         $auth = Guardian::auth();
@@ -27,6 +30,6 @@ class Authenticate extends BaseAuthenticate
 
     protected function redirectTo($request): ?string
     {
-        return Guardian::getLoginFeature()->getUrl();
+        return $this->signInUrl();
     }
 }

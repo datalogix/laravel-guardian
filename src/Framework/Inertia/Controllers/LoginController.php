@@ -16,10 +16,9 @@ class LoginController extends PageController
     protected function props(Request $request): array
     {
         return [
-            'identifierKey' => Guardian::getIdentifierKey()->value,
+            'identifier' => $this->identifier(),
             'forgotPasswordUrl' => Guardian::forgotPasswordUrl(),
             'signUpUrl' => Guardian::signUpUrl(),
-            'oauthProviders' => $this->oauthProviders(),
         ];
     }
 
@@ -31,7 +30,7 @@ class LoginController extends PageController
         $result = $action($data, $request->boolean('remember'));
 
         return $this->respond(
-            Guardian::respondToAuthFlow($result, Guardian::getLoginFeature()->getResponse()),
+            Guardian::respondToAuthenticationFlow($result, Guardian::getLoginFeature()->getResponse()),
             $request,
         );
     }

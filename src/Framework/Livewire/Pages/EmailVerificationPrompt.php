@@ -14,14 +14,8 @@ class EmailVerificationPrompt extends Page
     {
         $user = Guardian::user();
 
-        if (! $user instanceof MustVerifyEmail) {
-            return;
-        }
-
-        if ($user->hasVerifiedEmail()) {
+        if ($user instanceof MustVerifyEmail && $user->hasVerifiedEmail()) {
             Redirector::redirectIntended();
-
-            return;
         }
     }
 

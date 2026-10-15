@@ -2,14 +2,24 @@
 
 namespace Datalogix\Guardian\Tests\Feature;
 
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Schema;
-use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
 class MigrationsTest extends TestCase
 {
-    protected const TWO_FACTOR_COLUMNS = ['two_factor_secret', 'two_factor_recovery_codes', 'two_factor_confirmed_at'];
+    protected function nicknameMigration(): string
+    {
+        return dirname(__DIR__).'/Fixtures/migrations/2026_01_01_100001_add_nickname_column_to_users_table.php';
+    }
+
+    /**
+     * With a user column added the way plugins add theirs.
+     */
+    protected function packageMigrationPaths(): array
+    {
+        return [...parent::packageMigrationPaths(), $this->nicknameMigration()];
+    }
 
     protected function migrate(string $direction): void
     {
@@ -22,12 +32,7 @@ class MigrationsTest extends TestCase
 
     protected function assertMigrated(bool $migrated): void
     {
-        foreach (static::TWO_FACTOR_COLUMNS as $column) {
-            $this->assertSame($migrated, Schema::hasColumn('users', $column), "users.{$column}");
-        }
-
-        $this->assertSame($migrated, Schema::hasTable('two_factor_trusted_devices'));
-        $this->assertSame($migrated, Schema::hasTable('oauth_identities'));
+        $this->assertSame($migrated, Schema::hasColumn('users', 'nickname'), 'users.nickname');
     }
 
     public function test_rolling_back_removes_what_they_added_and_nothing_else(): void
@@ -46,7 +51,7 @@ class MigrationsTest extends TestCase
         $this->migrate('up');
 
         $this->assertMigrated(true);
-        $this->createUser(['two_factor_secret' => 'secret']);
+        $this->createUser(['nickname' => 'Jay']);
     }
 
     public function test_running_them_twice_changes_nothing(): void
@@ -56,23 +61,31 @@ class MigrationsTest extends TestCase
         $this->assertMigrated(true);
     }
 
-    public static function tables(): array
+    public function test_a_user_column_goes_on_every_configured_users_table(): void
     {
-        return [
-            'trusted devices' => ['two_factor_trusted_devices', 1],
-            'oauth identities' => ['oauth_identities', 2],
-        ];
+        Schema::create('admins', fn ($table) => $table->id());
+        config(['guardian.tables.users' => ['users', 'admins']]);
+
+        $migration = require $this->nicknameMigration();
+        $migration->down();
+        $migration->up();
+
+        $this->assertTrue(Schema::hasColumn('users', 'nickname'));
+        $this->assertTrue(Schema::hasColumn('admins', 'nickname'));
+
+        $migration->down();
+
+        $this->assertFalse(Schema::hasColumn('admins', 'nickname'));
+        $this->assertTrue(Schema::hasColumns('admins', ['id']));
     }
 
-    #[DataProvider('tables')]
-    public function test_a_table_of_the_application_with_the_same_name_is_not_taken_over(string $table, int $migration): void
+    public function test_a_user_column_needs_the_users_table(): void
     {
-        Schema::drop($table);
-        Schema::create($table, fn ($blueprint) => $blueprint->id());
+        config(['guardian.tables.users' => ['missing_table']]);
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage("[{$table}] table already exists but is missing columns Guardian expects.");
+        $this->expectExceptionMessage('[missing_table] table of guardian.tables.users does not exist');
 
-        (require $this->packageMigrationPaths()[$migration])->up();
+        (require $this->nicknameMigration())->up();
     }
 }

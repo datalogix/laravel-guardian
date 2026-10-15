@@ -16,10 +16,9 @@ class SignUpController extends PageController
     protected function props(Request $request): array
     {
         return [
-            'identifierKey' => Guardian::getIdentifierKey()->value,
+            'identifier' => $this->identifier(),
             'loginUrl' => Guardian::loginUrl(),
             'termsUrl' => Guardian::getSignUpTermsUrl(),
-            'oauthProviders' => $this->oauthProviders(),
         ];
     }
 
@@ -31,7 +30,7 @@ class SignUpController extends PageController
         $result = $action($data);
 
         return $this->respond(
-            Guardian::respondToAuthFlow($result, Guardian::getSignUpFeature()->getResponse()),
+            Guardian::respondToAuthenticationFlow($result, Guardian::getSignUpFeature()->getResponse()),
             $request,
         );
     }

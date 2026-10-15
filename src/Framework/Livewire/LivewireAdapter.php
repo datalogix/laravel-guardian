@@ -10,12 +10,10 @@ use Datalogix\Guardian\Framework\Livewire\Pages\ConfirmPassword;
 use Datalogix\Guardian\Framework\Livewire\Pages\EmailVerificationPrompt;
 use Datalogix\Guardian\Framework\Livewire\Pages\ForgotPassword;
 use Datalogix\Guardian\Framework\Livewire\Pages\Login;
-use Datalogix\Guardian\Framework\Livewire\Pages\OAuthCompleteRegistration;
 use Datalogix\Guardian\Framework\Livewire\Pages\Page;
 use Datalogix\Guardian\Framework\Livewire\Pages\ResetPassword;
 use Datalogix\Guardian\Framework\Livewire\Pages\SignUp;
-use Datalogix\Guardian\Framework\Livewire\Pages\TwoFactorChallenge;
-use Datalogix\Guardian\Framework\Livewire\Pages\TwoFactorSetup;
+use Datalogix\Guardian\Framework\Livewire\Pages\UpdatePassword;
 use Livewire\Component;
 use Livewire\Livewire;
 use TALLKit\TALLKitServiceProvider;
@@ -46,11 +44,9 @@ class LivewireAdapter extends AbstractFrameworkAdapter
             'sign-up' => SignUp::class,
             'forgot-password' => ForgotPassword::class,
             'reset-password' => ResetPassword::class,
+            'update-password' => UpdatePassword::class,
             'confirm-password' => ConfirmPassword::class,
             'email-verification-prompt' => EmailVerificationPrompt::class,
-            'two-factor-setup' => TwoFactorSetup::class,
-            'two-factor-challenge' => TwoFactorChallenge::class,
-            'oauth-complete-registration' => OAuthCompleteRegistration::class,
         ];
     }
 
@@ -109,9 +105,13 @@ class LivewireAdapter extends AbstractFrameworkAdapter
             }
 
             $page = $feature->getPageName();
-            $layout = $fortress->getLayoutForPage($page) ?? Layout::Simple->value;
+            // An account page signed out, like a setup required on signing in, has the other layout.
+            $layouts = array_map(
+                fn (bool $signedIn) => $fortress->getLayoutForPage($page, $signedIn) ?? Layout::Simple->value,
+                [true, false],
+            );
 
-            if ($this->isBundledView($this->viewFor($page, $fortress)) || $this->isBundledView($layout)) {
+            if ($this->isBundledView($this->viewFor($page, $fortress)) || array_filter($layouts, $this->isBundledView(...)) !== []) {
                 throw FrameworkConfigurationException::tallkitMissing($fortress->getId());
             }
         }
@@ -178,14 +178,14 @@ class LivewireAdapter extends AbstractFrameworkAdapter
             : $livewire->redirect($path, navigate: $navigate);
     }
 
-    public function notify(string $message, ?string $type = null): void
+    public function notify(string $message, ?string $type = null, array $replace = []): void
     {
         if (app()->bound('tallkit')) {
-            app('tallkit')->alert(__($message), $type);
+            app('tallkit')->alert(__($message, $replace), $type);
 
             return;
         }
 
-        parent::notify($message, $type);
+        parent::notify($message, $type, $replace);
     }
 }

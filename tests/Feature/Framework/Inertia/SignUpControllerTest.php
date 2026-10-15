@@ -4,8 +4,8 @@ namespace Datalogix\Guardian\Tests\Feature\Framework\Inertia;
 
 use Datalogix\Guardian\Actions\SignUp as SignUpAction;
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Support\Auth\PostAuthenticationFlow;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
+use Datalogix\Guardian\Support\PostAuthenticationFlow;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
 use PHPUnit\Framework\Attributes\Group;
 
 #[Group('inertia')]
@@ -26,9 +26,9 @@ class SignUpControllerTest extends InertiaTestCase
     public function test_it_renders_the_sign_up_page(): void
     {
         $this->assertPage($this->inertiaGet('/sign-up'), 'Guardian/SignUp', [
-            'identifierKey' => 'email',
+            'identifier.key' => 'email',
+            'identifier.type' => 'email',
             'loginUrl' => url('/login'),
-            'oauthProviders' => [],
             'endpoints.submit' => url('/sign-up'),
         ]);
     }

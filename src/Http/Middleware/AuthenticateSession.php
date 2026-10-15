@@ -4,10 +4,10 @@ namespace Datalogix\Guardian\Http\Middleware;
 
 use BadMethodCallException;
 use Closure;
-use Datalogix\Guardian\Exceptions\TwoFactorSecretDecryptionException;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\TwoFactor\TwoFactorUser;
+use Datalogix\Guardian\Http\Concerns\RedirectsToSignIn;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\AuthenticateSession as BaseAuthenticateSession;
 use Illuminate\Support\Facades\Session;
@@ -17,62 +17,102 @@ use Illuminate\Support\Facades\Session;
  */
 class AuthenticateSession extends BaseAuthenticateSession
 {
-    public function handle($request, Closure $next)
+    use RedirectsToSignIn;
+
+    /**
+     * On the application's own routes, outside any fortress, `$fortress` tells whose sessions to check:
+     * without it, the default fortress's.
+     */
+    public function handle($request, Closure $next, ?string $fortress = null)
     {
-        $this->ensureTwoFactorStateIsUnchanged($request);
+        if ($fortress === null) {
+            return $this->authenticateSession($request, $next);
+        }
+
+        $previous = Guardian::getCurrentFortress();
+        Guardian::setCurrentFortress(Guardian::getFortress($fortress));
+
+        try {
+            return $this->authenticateSession($request, $next);
+        } finally {
+            Guardian::setCurrentFortress($previous);
+        }
+    }
+
+    protected function authenticateSession(Request $request, Closure $next): mixed
+    {
+        $this->ensureFingerprintsAreUnchanged($request);
+        $this->ensureSessionWasNotSignedOut($request);
 
         return parent::handle($request, $next);
     }
 
-    protected function ensureTwoFactorStateIsUnchanged(Request $request): void
+    protected function ensureFingerprintsAreUnchanged(Request $request): void
     {
         $user = $request->user();
 
-        if (! $request->hasSession() || ! $user || ! Guardian::hasAnyTwoFactorFeature()) {
+        if (! $request->hasSession() || ! $user) {
             return;
         }
 
-        $stored = $request->session()->get(static::twoFactorSessionKey());
+        foreach (Guardian::getSessionFingerprints() as $name => $fingerprint) {
+            $stored = $request->session()->get(static::fingerprintSessionKey($name));
 
-        if (! is_string($stored)) {
-            static::storeTwoFactorState($user);
+            // Signed in before it was kept: kept from now on.
+            if (! is_string($stored)) {
+                $request->session()->put(static::fingerprintSessionKey($name), static::hashFingerprint($fingerprint($user, Guardian::getCurrentOrDefaultFortress())));
 
+                continue;
+            }
+
+            $current = static::hashFingerprint($fingerprint($user, Guardian::getCurrentOrDefaultFortress()));
+
+            // Turned into nothing keeps nobody out: the session stays.
+            if ($current !== '' && ! hash_equals($stored, $current)) {
+                $this->logout($request);
+            }
+        }
+    }
+
+    protected function ensureSessionWasNotSignedOut(Request $request): void
+    {
+        $user = $request->user();
+
+        if (! $request->hasSession() || ! $user instanceof Model) {
             return;
         }
 
-        $current = static::twoFactorFingerprint($user);
-
-        // Only enabling it signs other sessions out.
-        if ($current !== null && ! hash_equals($stored, $current)) {
-            $this->logout($request);
+        foreach (Guardian::getSessionChecks() as $check) {
+            if (! $check($user, Guardian::getCurrentOrDefaultFortress())) {
+                $this->logout($request);
+            }
         }
     }
 
     /**
-     * Also stored when this session changes it, so only the other sessions are signed out.
+     * On sign-in, and when this session changes one, so only the other sessions are signed out.
      */
-    public static function storeTwoFactorState(Authenticatable $user): void
+    public static function storeFingerprints(Authenticatable $user): void
     {
-        if (Guardian::hasAnyTwoFactorFeature()) {
-            // Empty while disabled, so enabling it later is noticed.
-            Session::put(static::twoFactorSessionKey(), static::twoFactorFingerprint($user) ?? '');
+        foreach (Guardian::getSessionFingerprints() as $name => $fingerprint) {
+            Session::put(static::fingerprintSessionKey($name), static::hashFingerprint($fingerprint($user, Guardian::getCurrentOrDefaultFortress())));
         }
     }
 
-    protected static function twoFactorSessionKey(): string
+    /**
+     * Per fortress, as two fortresses on one guard may each have their own settings.
+     */
+    protected static function fingerprintSessionKey(string $name): string
     {
-        return 'guardian_two_factor_'.Guardian::getGuard();
+        return "guardian_fingerprint_{$name}_".Guardian::getId();
     }
 
-    protected static function twoFactorFingerprint(Authenticatable $user): ?string
+    /**
+     * Empty for nothing, so a value given later is noticed.
+     */
+    protected static function hashFingerprint(?string $fingerprint): string
     {
-        try {
-            $secret = app(TwoFactorUser::class)->getTwoFactorSecret($user, Guardian::getCurrentOrDefaultFortress());
-        } catch (TwoFactorSecretDecryptionException) {
-            $secret = 'unreadable';
-        }
-
-        return $secret === null ? null : hash_hmac('sha256', $secret, (string) config('app.key'));
+        return $fingerprint === null ? '' : hash_hmac('sha256', $fingerprint, (string) config('app.key'));
     }
 
     /**
@@ -86,10 +126,14 @@ class AuthenticateSession extends BaseAuthenticateSession
             return;
         }
 
+        $guard = Guardian::auth();
+
+        // A guard without hashPasswordForCookie() keeps the hash as it is: a macroable one only finds out by calling it.
         try {
-            $passwordHash = Guardian::auth()->hashPasswordForCookie($passwordHash);
+            if (is_callable([$guard, 'hashPasswordForCookie'])) {
+                $passwordHash = $guard->hashPasswordForCookie($passwordHash);
+            }
         } catch (BadMethodCallException) {
-            // A guard without hashPasswordForCookie() keeps the hash as it is.
         }
 
         Session::put('password_hash_'.Guardian::getGuard(), $passwordHash);
@@ -97,6 +141,6 @@ class AuthenticateSession extends BaseAuthenticateSession
 
     protected function redirectTo(Request $request)
     {
-        return Guardian::getLoginFeature()->getUrl();
+        return $this->signInUrl();
     }
 }

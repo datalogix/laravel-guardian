@@ -8,7 +8,7 @@ use Datalogix\Guardian\Exceptions\IdentifierValueMissingException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\FortressRegistry;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 
 class HasPasswordResetTest extends TestCase
 {
@@ -59,20 +59,21 @@ class HasPasswordResetTest extends TestCase
 
     public function test_password_reset_does_not_reveal_accounts_by_default(): void
     {
-        $this->assertFalse(Fortress::make()->passwordReset()->passwordResetRevealsAccounts());
-        $this->assertFalse(Fortress::make()->basic()->passwordResetRevealsAccounts());
+        $this->assertFalse(Fortress::make()->passwordReset()->shouldRevealAccountsOnPasswordReset());
+        $this->assertFalse(Fortress::make()->basic()->shouldRevealAccountsOnPasswordReset());
     }
 
     public function test_a_fortress_can_choose_to_reveal_accounts(): void
     {
-        $this->assertTrue(Fortress::make()->passwordReset(revealsAccounts: true)->passwordResetRevealsAccounts());
+        $this->assertTrue(Fortress::make()->passwordReset(revealsAccounts: true)->shouldRevealAccountsOnPasswordReset());
     }
 
-    public function test_configuring_the_password_reset_again_goes_back_to_the_safe_default(): void
+    public function test_configuring_the_password_reset_again_keeps_what_it_does_not_pass(): void
     {
-        $fortress = Fortress::make()->passwordReset(revealsAccounts: true)->passwordReset();
+        $fortress = Fortress::make()->passwordReset(revealsAccounts: true)->basic();
 
-        $this->assertFalse($fortress->passwordResetRevealsAccounts());
+        $this->assertTrue($fortress->shouldRevealAccountsOnPasswordReset());
+        $this->assertFalse($fortress->passwordReset(revealsAccounts: false)->shouldRevealAccountsOnPasswordReset());
     }
 
     public function test_the_generic_answer_is_translated(): void
@@ -85,5 +86,12 @@ class HasPasswordResetTest extends TestCase
             'Se existir uma conta para esse login, enviamos um link de redefinição de senha.',
             __(ForgotPassword::GENERIC_STATUS),
         );
+    }
+
+    public function test_get_reset_password_url_is_null_without_the_reset_page(): void
+    {
+        $fortress = Fortress::make()->basic('app')->passwordReset(resetPasswordRouteAction: false);
+
+        $this->assertNull($fortress->getResetPasswordUrl('a-token', $this->createUser()));
     }
 }

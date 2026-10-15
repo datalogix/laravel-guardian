@@ -9,11 +9,23 @@ use Illuminate\Auth\Events\Lockout;
 use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 trait HasRateLimiter
 {
+    public const IP_ATTEMPTS_MULTIPLIER = 10;
+
+    /**
+     * The limit per IP whatever the login: higher than per login, as many people can share an address.
+     */
+    protected function ipMaxAttempts(int|false|null $maxAttempts): int|false|null
+    {
+        return is_int($maxAttempts) ? $maxAttempts * self::IP_ATTEMPTS_MULTIPLIER : $maxAttempts;
+    }
+
     /**
      * Counted before the attempt, atomically, so concurrent attempts cannot all slip under the limit.
+     * `$onLockout` is also told whether this attempt is the one that started the lockout.
      */
     protected function reserveAttempt(string $throttleKey, int|false|null $maxAttempts, Closure $onLockout, ?int $decaySeconds = null): mixed
     {
@@ -21,13 +33,15 @@ trait HasRateLimiter
             return null;
         }
 
-        if ($this->rateLimiter()->hit($throttleKey, $decaySeconds ?? 60) <= $maxAttempts) {
+        $hits = $this->rateLimiter()->hit($throttleKey, $decaySeconds ?? 60);
+
+        if ($hits <= $maxAttempts) {
             return null;
         }
 
         event(new Lockout(request()));
 
-        return $onLockout($this->rateLimiter()->availableIn($throttleKey));
+        return $onLockout($this->rateLimiter()->availableIn($throttleKey), $hits === $maxAttempts + 1);
     }
 
     protected function clearRateLimiterIfThrottled(string $throttleKey, int|false|null $maxAttempts): void
@@ -100,12 +114,13 @@ trait HasRateLimiter
             $fortress->getId(),
             $fortress->getGuard(),
             $includeIp ? request()->ip() : null,
-            $key,
+            // A login kept as typed would get one counter per spelling, on a database that finds them all.
+            $key === null ? null : Str::lower($key),
         ])));
     }
 
     protected function throttledFortress(): Fortress
     {
-        return $this instanceof Fortress ? $this : Guardian::getCurrentOrDefaultFortress();
+        return Guardian::getCurrentOrDefaultFortress();
     }
 }

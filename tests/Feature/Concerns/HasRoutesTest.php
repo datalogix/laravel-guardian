@@ -4,7 +4,7 @@ namespace Datalogix\Guardian\Tests\Feature\Concerns;
 
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 
 class HasRoutesTest extends TestCase
 {
@@ -48,6 +48,15 @@ class HasRoutesTest extends TestCase
         Guardian::setCurrentDomain('two.test');
 
         $this->assertSame('two.test.auth.login', $fortress->generateRouteName('auth.login'));
+    }
+
+    public function test_route_name_uses_the_first_domain_from_a_host_of_another_fortress(): void
+    {
+        $fortress = Fortress::make()->id('default')->default()->domains(['one.test', 'two.test']);
+
+        Guardian::setCurrentDomain('admin.test');
+
+        $this->assertSame('one.test.auth.login', $fortress->generateRouteName('auth.login'));
     }
 
     public function test_home_url_defaults_to_the_fortress_path_url(): void

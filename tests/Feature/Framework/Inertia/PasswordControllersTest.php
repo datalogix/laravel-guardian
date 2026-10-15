@@ -16,7 +16,9 @@ class PasswordControllersTest extends InertiaTestCase
     public function test_forgot_password_renders_the_page(): void
     {
         $this->assertPage($this->inertiaGet('/forgot-password'), 'Guardian/ForgotPassword', [
-            'identifierKey' => 'email',
+            'identifier.key' => 'email',
+            'identifier.type' => 'email',
+            'identifier.forgotPasswordDescription' => "Enter your email address and we'll send you a password reset link.",
             'loginUrl' => url('/login'),
         ]);
     }

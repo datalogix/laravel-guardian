@@ -1,18 +1,22 @@
-export type IdentifierKey = 'email' | 'username' | 'cpf' | 'cnpj' | 'login'
-
-export type TwoFactorMethod = 'totp' | 'email' | 'sms'
-
-export interface OAuthProvider {
-    name: string
-    url: string
+/**
+ * The login field, as the identifier of the fortress shows it: what it leaves out is not sent.
+ */
+export interface IdentifierField {
+    key: string
+    label: string
+    type: 'email' | 'text'
+    inputmode: 'email' | 'numeric' | 'text'
+    autocomplete?: string
+    placeholder?: string
+    mask?: string
+    forgotPasswordDescription: string
 }
 
-export interface TrustedDevice {
-    id: number
-    name: string | null
-    ip_address: string | null
-    last_used_at: string | null
-    revokeUrl: string
+export interface SignedInPage {
+    page: string
+    label: string
+    url: string
+    danger: boolean
 }
 
 export type PageErrors = Record<string, string>

@@ -15,22 +15,18 @@ use Illuminate\Support\Facades\URL;
 
 trait HasPasswordReset
 {
-    protected ?ForgotPasswordFeature $forgotPasswordFeature = null;
-
-    protected ?ResetPasswordFeature $resetPasswordFeature = null;
-
     protected ?string $passwordBroker = null;
 
     protected bool $revealsAccounts = false;
 
     public function getForgotPasswordFeature(): ForgotPasswordFeature
     {
-        return $this->forgotPasswordFeature ??= new ForgotPasswordFeature($this);
+        return $this->getFeature(ForgotPasswordFeature::class);
     }
 
     public function getResetPasswordFeature(): ResetPasswordFeature
     {
-        return $this->resetPasswordFeature ??= new ResetPasswordFeature($this);
+        return $this->getFeature(ResetPasswordFeature::class);
     }
 
     public function passwordReset(
@@ -47,7 +43,7 @@ trait HasPasswordReset
         int|false|null $resetPasswordMaxAttempts = null,
         BackedEnum|string|null $resetPasswordLayout = null,
         ?string $passwordBroker = null,
-        bool $revealsAccounts = false,
+        ?bool $revealsAccounts = null,
     ): static {
         $this->getForgotPasswordFeature()->configure(
             $forgotPasswordRouteAction,
@@ -67,8 +63,8 @@ trait HasPasswordReset
             $resetPasswordLayout,
         );
 
-        $this->passwordBroker = $passwordBroker;
-        $this->revealsAccounts = $revealsAccounts;
+        $this->passwordBroker = $passwordBroker ?? $this->passwordBroker;
+        $this->revealsAccounts = $revealsAccounts ?? $this->revealsAccounts;
 
         return $this;
     }
@@ -78,13 +74,17 @@ trait HasPasswordReset
         return $this->passwordBroker;
     }
 
-    public function passwordResetRevealsAccounts(): bool
+    public function shouldRevealAccountsOnPasswordReset(): bool
     {
         return $this->revealsAccounts;
     }
 
-    public function getResetPasswordUrl(string $token, CanResetPassword|Model|Authenticatable $user, array $parameters = []): string
+    public function getResetPasswordUrl(string $token, CanResetPassword|Model|Authenticatable $user, array $parameters = []): ?string
     {
+        if (! $this->getResetPasswordFeature()->hasFeature()) {
+            return null;
+        }
+
         return URL::signedRoute(
             $this->generateRouteName($this->getResetPasswordFeature()->getRouteName()),
             [
@@ -109,14 +109,6 @@ trait HasPasswordReset
         }
 
         return $value;
-    }
-
-    public function passwordResetRoutes(): static
-    {
-        $this->getForgotPasswordFeature()->registerRoutesIfEnabled();
-        $this->getResetPasswordFeature()->registerRoutesIfEnabled();
-
-        return $this;
     }
 
     public function forgotPasswordUrl(): ?string

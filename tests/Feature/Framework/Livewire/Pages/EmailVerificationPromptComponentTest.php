@@ -6,7 +6,7 @@ use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Livewire\Pages\EmailVerificationPrompt;
 use Datalogix\Guardian\Guardian;
 use Datalogix\Guardian\Http\Responses\EmailVerificationPromptResponse;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;

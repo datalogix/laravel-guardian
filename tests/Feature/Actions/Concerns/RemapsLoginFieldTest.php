@@ -5,8 +5,8 @@ namespace Datalogix\Guardian\Tests\Feature\Actions\Concerns;
 use Datalogix\Guardian\Actions\Concerns\RemapsLoginField;
 use Datalogix\Guardian\Enums\IdentifierKey;
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 
 class RemapsLoginFieldTest extends TestCase
 {

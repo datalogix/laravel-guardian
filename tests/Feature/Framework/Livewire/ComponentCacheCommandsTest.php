@@ -5,8 +5,8 @@ namespace Datalogix\Guardian\Tests\Feature\Framework\Livewire;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Livewire\ComponentCache;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\Attributes\WithFortresses;
-use Datalogix\Guardian\Tests\TestCase;
+use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
+use Datalogix\GuardianPluginKit\Testing\TestCase;
 use PHPUnit\Framework\Attributes\Group;
 
 #[Group('livewire')]
