@@ -17,7 +17,7 @@ Thumbs.db
 /.phpunit.result.cache
 
 /vendor/
-/node_modules/
+node_modules/
 /bun.lock
 /bun.lockb
 /pnpm-lock.yaml
