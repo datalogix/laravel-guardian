@@ -52,6 +52,5 @@
 /testbench.yaml export-ignore
 /tests export-ignore
 /tsconfig*.json export-ignore
-/types export-ignore
 /vitest.config* export-ignore
 /workbench export-ignore
