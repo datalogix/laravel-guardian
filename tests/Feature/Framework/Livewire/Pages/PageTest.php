@@ -27,7 +27,7 @@ test('a step no longer pending sends the user back to login', function () {
         }
     };
 
-    Livewire::test($page::class)
+    Livewire::test($page)
         ->call('finish')
         ->assertRedirect(Guardian::getDefaultFortress()->getLoginUrl());
 });
@@ -48,7 +48,7 @@ test('an error without a field is told as an alert', function () {
         }
     };
 
-    Livewire::test($page::class)->call('save');
+    Livewire::test($page)->call('save');
 
     expect(session('status'))->toBe('The code expired.');
     expect(session('status_type'))->toBe('danger');
