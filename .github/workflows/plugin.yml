@@ -36,7 +36,7 @@ jobs:
 
     # A new push to a PR cancels the previous run; runs on main always finish.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-inertia-pages-${{ strategy.job-index }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     # The pages support the Inertia 2 and 3 clients; package.json pins 3, so 2 is installed only here. They import
@@ -100,7 +100,7 @@ jobs:
 
     # A new push to a PR cancels the previous run; runs on main always finish.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-without-optional-dependency-${{ strategy.job-index }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     # The front-ends are optional, so the plugin must work without each of them (and without both),
@@ -167,7 +167,7 @@ jobs:
 
     # A new push to a PR cancels the previous run; runs on main always finish.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-inertia-v2-${{ strategy.job-index }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     # prefer-lowest already installs the lowest inertia-laravel 2.x and prefer-stable the newest 3.x; this covers the newest 2.x.
@@ -212,7 +212,7 @@ jobs:
 
     # A new push to a PR cancels the previous run; runs on main always finish.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-with-tallkit-${{ strategy.job-index }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     # The other jobs render the plain Blade views: those of tallkit are used only when it is installed.
@@ -260,7 +260,7 @@ jobs:
 
     # A new push to a PR cancels the previous run; runs on main always finish.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-databases-${{ strategy.job-index }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     # The main tests run on SQLite in memory; these run them on real databases,
