@@ -104,7 +104,8 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     # The front-ends are optional, so the plugin must work without each of them (and without both),
-    # on the newest and on the lowest dependencies.
+    # on the newest and on the lowest dependencies. Without any front-end, a fortress with features can't boot,
+    # so only the unit tests run: without both, or without Livewire when the plugin has no Inertia.
     strategy:
       fail-fast: false
       matrix:
@@ -112,9 +113,9 @@ jobs:
           ${{ fromJSON(inputs.inertia && '[
           {"name": "livewire/livewire", "packages": "livewire/livewire", "args": "--exclude-group=livewire"},
           {"name": "inertiajs/inertia-laravel", "packages": "inertiajs/inertia-laravel", "args": "--exclude-group=inertia"},
-          {"name": "Livewire and Inertia", "packages": "livewire/livewire inertiajs/inertia-laravel", "args": "--exclude-group=livewire --exclude-group=inertia"}
+          {"name": "Livewire and Inertia", "packages": "livewire/livewire inertiajs/inertia-laravel", "args": "--exclude-group=livewire --exclude-group=inertia tests/Unit"}
           ]' || '[
-          {"name": "livewire/livewire", "packages": "livewire/livewire", "args": "--exclude-group=livewire"}
+          {"name": "livewire/livewire", "packages": "livewire/livewire", "args": "--exclude-group=livewire tests/Unit"}
           ]') }}
         versions:
           - php: "8.4"
