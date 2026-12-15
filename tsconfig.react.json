@@ -1,11 +1,18 @@
 {
-    "extends": "./tsconfig.json",
+    "extends": "./tsconfig.base.json",
     "compilerOptions": {
+        "rootDirs": [
+            "src/Framework/Inertia/resources/js/react/components",
+            "src/Framework/Inertia/resources/js/shared"
+        ],
         "jsx": "react-jsx"
     },
     "include": [
         "src/Framework/Inertia/resources/js/react/**/*.ts",
         "src/Framework/Inertia/resources/js/react/**/*.tsx",
+        "src/Framework/Inertia/resources/js/shared/**/*.ts",
+        "tests/js/setup.ts",
+        "tests/js/react/**/*.tsx",
         "types/*.d.ts"
     ]
 }

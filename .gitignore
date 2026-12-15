@@ -2,6 +2,8 @@
 
 .DS_Store
 Thumbs.db
+*.swp
+*.tsbuildinfo
 
 /.codex/
 /.cursor/
@@ -16,12 +18,17 @@ Thumbs.db
 
 /vendor/
 /node_modules/
+/bun.lock
+/bun.lockb
+/pnpm-lock.yaml
+/yarn.lock
 
-/composer.lock
 /composer.phar
 /clover.xml
+/build/
+/coverage/
 
+/.env
+
+/phpstan.neon
 /phpunit.xml
-
-/package-lock.json
-/pnpm-lock.yaml

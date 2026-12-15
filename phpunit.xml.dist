@@ -2,7 +2,16 @@
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="./vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="vendor/autoload.php"
+         cacheDirectory=".phpunit.cache"
          colors="true"
+         executionOrder="random"
+         failOnDeprecation="true"
+         failOnNotice="true"
+         failOnPhpunitDeprecation="true"
+         failOnRisky="true"
+         failOnWarning="true"
+         displayDetailsOnTestsThatTriggerDeprecations="true"
+         displayDetailsOnTestsThatTriggerNotices="true"
 >
     <testsuites>
         <testsuite name="Unit">
@@ -10,6 +19,9 @@
         </testsuite>
         <testsuite name="Feature">
             <directory suffix="Test.php">./tests/Feature</directory>
+        </testsuite>
+        <testsuite name="Blade">
+            <directory suffix="Test.php">./tests/Blade</directory>
         </testsuite>
         <testsuite name="Tallkit">
             <directory suffix="Test.php">./tests/Tallkit</directory>
@@ -19,18 +31,19 @@
         <ini name="memory_limit" value="1G"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
     </php>
-    <coverage>
-        <report>
-            <clover outputFile="clover.xml"/>
-            <text outputFile="php://stdout"/>
-        </report>
-    </coverage>
     <source>
         <include>
             <directory suffix=".php">./src</directory>
         </include>
         <exclude>
             <directory>./src/Framework/Livewire/resources</directory>
+            <directory>./src/Testing/Fixtures</directory>
+            <directory>./src/Testing/database</directory>
         </exclude>
     </source>
+    <coverage>
+        <report>
+            <clover outputFile="clover.xml"/>
+        </report>
+    </coverage>
 </phpunit>

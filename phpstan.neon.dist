@@ -1,0 +1,15 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 6
+    paths:
+        - src
+        - tests/Fixtures/PlanTable.php
+        - tests/Fixtures/UsesMarksEmailVerified.php
+        - tests/Fixtures/PluginTestCase.php
+        - tests/Fixtures/PluginBladeTestCase.php
+        - tests/Fixtures/PluginTallkitTestCase.php
+    excludePaths:
+        - src/Framework/Livewire/resources
+        - src/Testing/Fixtures/views
