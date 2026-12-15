@@ -6,7 +6,7 @@ Authentication for Laravel: login, registration, password reset, and e-mail veri
 
 - 🔑 **Login & logout** with remember-me, limits [per IP address and per account](login.md#failed-attempts)
 - 📝 **[Registration](login.md#registration)** by e-mail, username, a `login` column or [the identifier of a plugin](writing-plugins.md#identifiers), like a CPF, with fields of your own
-- 🔁 **[Passwords](passwords.md)**: reset and confirmation (the update page comes with the [account plugin](plugins/account.md))
+- 🔁 **[Passwords](passwords.md)**: reset and confirmation (the update page comes with the [account plugin](https://github.com/datalogix/laravel-guardian-account/blob/main/docs/account.md))
 - ✉️ **[E-mail verification](login.md#e-mail-verification)**
 - 👤 **[Logged-in users](users.md)**: sessions, what happens to an account, deleted users, and [logging a user out everywhere](users.md#logging-a-user-out-everywhere)
 - 🚨 **[Security events](users.md#security-events)**, for the plugins to tell the users

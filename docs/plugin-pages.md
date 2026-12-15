@@ -89,7 +89,7 @@ class PlanChoice extends Page
 
 ### The devices component
 
-`<x-guardian::devices :items="$sessions" revoke="logout" />` lists devices, like those of the [sessions](plugins/sessions.md) and [two-factor](plugins/two-factor.md) plugins, and renders nothing without any:
+`<x-guardian::devices :items="$sessions" revoke="logout" />` lists devices, like those of the [sessions](https://github.com/datalogix/laravel-guardian-sessions/blob/main/docs/sessions.md) and [two-factor](https://github.com/datalogix/laravel-guardian-two-factor/blob/main/docs/two-factor.md) plugins, and renders nothing without any:
 
 | Prop                                   | Description                                                                                   |
 | -------------------------------------- | --------------------------------------------------------------------------------------------- |

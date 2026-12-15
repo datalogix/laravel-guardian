@@ -24,7 +24,7 @@ Add fields of your own with `registrationField()`: its rules, as an array, a str
 ->slot('register.fields', 'phone', livewire: 'register.phone', inertia: 'RegisterPhone')
 ```
 
-With Livewire, the view binds `fields.phone`: `<tk:input wire:model="fields.phone" name="fields.phone" label="Phone" />` with tallkit, or `<x-guardian::field label="Phone" name="fields.phone" :required="false" />` without it (its fields are required unless told otherwise). With Inertia, a component of the [`slots` folder](writing-plugins.md#features-and-pages) uses the form of the page: `useRegisterForm()` (from `../components/registerForm`), which throws outside the slot. `withoutRegistrationField('phone')` removes one. The [privacy plugin](plugins/privacy.md) adds the acceptance of your terms this way.
+With Livewire, the view binds `fields.phone`: `<tk:input wire:model="fields.phone" name="fields.phone" label="Phone" />` with tallkit, or `<x-guardian::field label="Phone" name="fields.phone" :required="false" />` without it (its fields are required unless told otherwise). With Inertia, a component of the [`slots` folder](writing-plugins.md#features-and-pages) uses the form of the page: `useRegisterForm()` (from `../components/registerForm`), which throws outside the slot. `withoutRegistrationField('phone')` removes one. The [privacy plugin](https://github.com/datalogix/laravel-guardian-privacy/blob/main/docs/privacy.md) adds the acceptance of your terms this way.
 
 ## E-mail verification
 

@@ -72,7 +72,7 @@ try {
 
 ## Password update
 
-The page where logged-in users change their password comes with the [account plugin](plugins/account.md).
+The page where logged-in users change their password comes with the [account plugin](https://github.com/datalogix/laravel-guardian-account/blob/main/docs/account.md).
 
 A plugin that changes the password itself validates it with `Support\Security\NewPasswordRules::forForm()` and saves it with `saveNewPassword($user, $password)` of `Actions\Concerns\SavesNewPassword`. Like a password reset, it logs the other sessions out, records a [security event](users.md#security-events) and dispatches `PasswordChanged`, but keeps this browser logged in. It refuses the current password with `PasswordChangeException::samePassword()`.
 

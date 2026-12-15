@@ -19,7 +19,7 @@ description: Use when writing a plugin for Laravel Guardian, or adding a page, a
 - Durations end with their unit: `Seconds`, `Minutes`, `Hours` or `Days` in an option (`linkExpireMinutes`, a lifetime reads `{what}Expire{Unit}`), `_seconds`... in a config key or environment variable (`data_export.expire_hours`).
 - `config/guardian-{plugin}.php` keeps table names under `tables` and column names under `columns`, keyed by the default name without `guardian_` and the plugin prefix (`guardian-two-factor.tables.trusted_devices`, `guardian-two-factor.columns.secret`).
 - Migrations are dated `2026_01_01` and numbered in the plugin's own range, so they run in the same order everywhere: `0000xx` Guardian, `0001xx` account, `0002xx` activity, `0003xx` br, `0004xx` devices, `0005xx` email-login, `0006xx` invitations, `0007xx` notifications, `0008xx` oauth, `0009xx` password-policy, `0010xx` privacy, `0011xx` sessions, `0012xx` two-factor, `0013xx` passkeys. A plugin of another package dates its migrations another day.
-- No `@internal`: whatever is public is API, documented (in `docs/plugins/` of Guardian for its own plugins).
+- No `@internal`: whatever is public is API, documented in the `docs/` of the plugin's repository.
 - Packages require the PHP and `laravel/framework` versions of Guardian, suggest `livewire/livewire`, `inertiajs/inertia-laravel` and `datalogix/tallkit` when they ship pages, and keep Guardian's `export-ignore` list in `.gitattributes`. The page of a plugin follows: Installation, what the plugin does, Events, Account or Security events, Pages, Notifications, Publishing.
 
 ## Tooling

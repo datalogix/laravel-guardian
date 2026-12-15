@@ -25,25 +25,25 @@ To make one of your own, see [writing a plugin](writing-plugins.md).
 
 ## The plugins of Guardian
 
-| Package                                                          |                                                                                                 |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [`laravel-guardian-account`](plugins/account.md)                 | Profile, password update and e-mail change pages                                                |
-| [`laravel-guardian-activity`](plugins/activity.md)               | The account events, kept and listed to the user                                                 |
-| [`laravel-guardian-br`](plugins/br.md)                           | Logging in with a CPF or a CNPJ, and their validation rules                                     |
-| [`laravel-guardian-devices`](plugins/devices.md)                 | The browsers each user logged in from, and the logins from a new one                            |
-| [`laravel-guardian-email-login`](plugins/email-login.md)         | Logging in with a link or a code sent by e-mail                                                 |
-| [`laravel-guardian-invitations`](plugins/invitations.md)         | Accounts made by the application, whose users choose the password from a link                   |
-| [`laravel-guardian-notifications`](plugins/notifications.md)     | The security events, sent to the user by e-mail or another way                                  |
-| [`laravel-guardian-oauth`](plugins/oauth.md)                     | Logging in and registering with a Laravel Socialite provider, and a page to link or unlink them |
-| [`laravel-guardian-passkeys`](plugins/passkeys.md)               | Logging in with a passkey, like the fingerprint or the face, instead of the password            |
-| [`laravel-guardian-password-policy`](plugins/password-policy.md) | Forced password changes, password history and breached password checks                          |
-| [`laravel-guardian-privacy`](plugins/privacy.md)                 | Data export, account deletion, inactive accounts and terms acceptance                           |
-| [`laravel-guardian-sessions`](plugins/sessions.md)               | The active sessions of a user, and logging the others out                                       |
-| [`laravel-guardian-two-factor`](plugins/two-factor.md)           | Authenticator apps, e-mail and SMS codes, recovery codes and trusted devices                    |
+| Package                                                                                                                               |                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [`laravel-guardian-account`](https://github.com/datalogix/laravel-guardian-account/blob/main/docs/account.md)                         | Profile, password update and e-mail change pages                                                |
+| [`laravel-guardian-activity`](https://github.com/datalogix/laravel-guardian-activity/blob/main/docs/activity.md)                      | The account events, kept and listed to the user                                                 |
+| [`laravel-guardian-br`](https://github.com/datalogix/laravel-guardian-br/blob/main/docs/br.md)                                        | Logging in with a CPF or a CNPJ, and their validation rules                                     |
+| [`laravel-guardian-devices`](https://github.com/datalogix/laravel-guardian-devices/blob/main/docs/devices.md)                         | The browsers each user logged in from, and the logins from a new one                            |
+| [`laravel-guardian-email-login`](https://github.com/datalogix/laravel-guardian-email-login/blob/main/docs/email-login.md)             | Logging in with a link or a code sent by e-mail                                                 |
+| [`laravel-guardian-invitations`](https://github.com/datalogix/laravel-guardian-invitations/blob/main/docs/invitations.md)             | Accounts made by the application, whose users choose the password from a link                   |
+| [`laravel-guardian-notifications`](https://github.com/datalogix/laravel-guardian-notifications/blob/main/docs/notifications.md)       | The security events, sent to the user by e-mail or another way                                  |
+| [`laravel-guardian-oauth`](https://github.com/datalogix/laravel-guardian-oauth/blob/main/docs/oauth.md)                               | Logging in and registering with a Laravel Socialite provider, and a page to link or unlink them |
+| [`laravel-guardian-passkeys`](https://github.com/datalogix/laravel-guardian-passkeys/blob/main/docs/passkeys.md)                      | Logging in with a passkey, like the fingerprint or the face, instead of the password            |
+| [`laravel-guardian-password-policy`](https://github.com/datalogix/laravel-guardian-password-policy/blob/main/docs/password-policy.md) | Forced password changes, password history and breached password checks                          |
+| [`laravel-guardian-privacy`](https://github.com/datalogix/laravel-guardian-privacy/blob/main/docs/privacy.md)                         | Data export, account deletion, inactive accounts and terms acceptance                           |
+| [`laravel-guardian-sessions`](https://github.com/datalogix/laravel-guardian-sessions/blob/main/docs/sessions.md)                      | The active sessions of a user, and logging the others out                                       |
+| [`laravel-guardian-two-factor`](https://github.com/datalogix/laravel-guardian-two-factor/blob/main/docs/two-factor.md)                | Authenticator apps, e-mail and SMS codes, recovery codes and trusted devices                    |
 
 ## The options of a page
 
-The options of each page start with its key in camelCase. For the `change-email` page of the [account plugin](plugins/account.md):
+The options of each page start with its key in camelCase. For the `change-email` page of the [account plugin](https://github.com/datalogix/laravel-guardian-account/blob/main/docs/account.md):
 
 | Option                   |                                                                   |
 | ------------------------ | ----------------------------------------------------------------- |
