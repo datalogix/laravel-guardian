@@ -1,41 +1,30 @@
 <?php
 
+/**
+ * The command is read from `argv` while the application boots, before a test can set it.
+ */
+
 namespace Datalogix\Guardian\Tests\Feature;
 
 use Datalogix\Guardian\Fortress;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\GuardianServiceProvider;
+use Datalogix\Guardian\Tests\Concerns\UsesNicknameMigration;
 
-class GuardianServiceProviderUndoingMigrationsTest extends TestCase
-{
-    protected array $argv = [];
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    protected function fortresses(): array
-    {
-        return [
-            Fortress::make()->basic()
-                ->migration(dirname(__DIR__).'/Fixtures/migrations/2026_01_01_100001_add_nickname_column_to_users_table.php', fn () => false),
-        ];
-    }
+uses(UsesNicknameMigration::class);
 
-    protected function getEnvironmentSetUp($app): void
-    {
-        parent::getEnvironmentSetUp($app);
+defineEnvironment(function () {
+    $this->argv = $_SERVER['argv'];
+    $_SERVER['argv'] = ['artisan', '--env=testing', $this->providedData()[0]];
 
-        $this->argv = $_SERVER['argv'];
-        $_SERVER['argv'] = ['artisan', 'migrate:rollback'];
-    }
+    $this->withFortresses(fn (): array => [Fortress::make()->basic()->migration(test()->nicknameMigration(), fn (): bool => false)]);
+});
 
-    protected function tearDown(): void
-    {
-        $_SERVER['argv'] = $this->argv;
+afterEach(function () {
+    $_SERVER['argv'] = $this->argv;
+});
 
-        parent::tearDown();
-    }
-
-    public function test_rolling_back_finds_the_migrations_of_features_turned_off(): void
-    {
-        $paths = implode('|', $this->app->make('migrator')->paths());
-
-        $this->assertStringContainsString('add_nickname_column_to_users_table', $paths);
-    }
-}
+test('undoing the migrations finds those of features turned off', function (string $command) {
+    $this->assertNicknameMigrationLoaded(true);
+})->with(array_combine(GuardianServiceProvider::ALL_MIGRATIONS_COMMANDS, array_map(fn (string $command): array => [$command], GuardianServiceProvider::ALL_MIGRATIONS_COMMANDS)));

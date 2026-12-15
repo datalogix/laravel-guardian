@@ -3,71 +3,84 @@
 namespace Datalogix\Guardian\Actions;
 
 use Datalogix\Guardian\Actions\Concerns\HasRateLimiter;
-use Datalogix\Guardian\Actions\Concerns\RemapsLoginField;
-use Datalogix\Guardian\Actions\Contracts\HasValidationRules;
-use Datalogix\Guardian\Exceptions\ResetPasswordException;
+use Datalogix\Guardian\Actions\Concerns\RemapsIdentifierField;
+use Datalogix\Guardian\Actions\Concerns\UsesTimebox;
+use Datalogix\Guardian\Exceptions\PasswordResetException;
+use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
+use Datalogix\Guardian\Support\Security\DummyHash;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\CanResetPassword;
+use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Timebox;
 
-class ForgotPassword implements HasValidationRules
+class ForgotPassword
 {
     use HasRateLimiter;
-    use RemapsLoginField;
+    use RemapsIdentifierField;
+    use UsesTimebox;
 
-    public const GENERIC_STATUS = 'If an account exists for that login, we have emailed a password reset link.';
+    public const GENERIC_STATUS = 'If an account exists with those details, we have emailed a password reset link.';
 
-    public function __invoke(array $data = [])
+    /**
+     * The status of the password broker when the fortress reveals accounts, or else `GENERIC_STATUS`.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws PasswordResetException When a limit is reached.
+     */
+    public function __invoke(array $data = []): string
     {
-        $credentials = $this->remapLoginField($data);
-        $maxAttempts = Guardian::getForgotPasswordFeature()->getMaxAttempts();
-        $onLockout = fn (int $seconds) => throw ResetPasswordException::rateLimited($seconds);
+        $fortress = Guardian::getCurrentOrDefaultFortress();
+        $credentials = $this->remapIdentifierField($data, $fortress);
+        $maxAttempts = $fortress->getForgotPasswordFeature()->getMaxAttempts();
+        $onLockout = fn (int $seconds): never => throw PasswordResetException::rateLimited($seconds);
 
-        // Limited per IP on each login, and per IP whatever the login: cycling logins does not get around it.
-        return $this->throttleAction(
-            fn () => $this->throttleAction(
-                fn () => $this->sendResetLink($credentials),
-                $onLockout,
-                (string) Guardian::getIdentifierKey()->normalize($data['login'] ?? ''),
-                $maxAttempts,
-            ),
-            $onLockout,
-            maxAttempts: $this->ipMaxAttempts($maxAttempts),
-        );
+        return $this->throttlePerIdentifierAndIp(fn (): string => $this->timeboxedSendResetLink($fortress, $credentials), $onLockout, $data['identifier'] ?? null, $maxAttempts);
     }
 
-    protected function sendResetLink(array $credentials): string
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    protected function timeboxedSendResetLink(Fortress $fortress, array $credentials): string
     {
-        if (Guardian::shouldRevealAccountsOnPasswordReset()) {
-            return $this->requestResetLink($credentials);
+        /** @var \Illuminate\Auth\Passwords\PasswordBroker $broker */
+        $broker = Password::broker($fortress->getPasswordBroker());
+
+        // Outside the timebox, as the broker looks the user up anyway: it runs whether or not the account exists.
+        $user = $broker->getUser($credentials);
+
+        if ($fortress->shouldRevealAccountsOnPasswordReset()) {
+            return $this->sendResetLink($fortress, $broker, $user, $credentials);
         }
 
         // Same duration whether or not the account exists.
-        return app(Timebox::class)->call(function () use ($credentials) {
-            $this->requestResetLink($credentials);
+        return $this->timeboxed(function () use ($fortress, $broker, $user, $credentials): string {
+            $this->sendResetLink($fortress, $broker, $user, $credentials);
 
             return self::GENERIC_STATUS;
-        }, config('auth.timebox_duration', 200000));
+        });
     }
 
-    protected function requestResetLink(array $credentials): string
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    protected function sendResetLink(Fortress $fortress, PasswordBroker $broker, ?CanResetPassword $user, array $credentials): string
     {
-        $broker = Password::broker(Guardian::getPasswordBroker());
-        $user = $broker->getUser($credentials);
+        // Like an unknown identifier, without the broker: it would keep a token and answer that the link was sent.
+        if (! $user instanceof Authenticatable || $fortress->cannotAccess($user)) {
+            // In place of the broker hashing the token of an account that exists, so both take as long.
+            DummyHash::run();
 
-        // Like an unknown login, before the broker: it would keep a token and answer that the link was sent.
-        if (! $user instanceof Authenticatable || Guardian::cannotAccess($user)) {
             return Password::INVALID_USER;
         }
 
         return $broker->sendResetLink(
             $credentials,
-            function (CanResetPassword|Authenticatable $user, string $token) {
+            function (CanResetPassword|Authenticatable $user, string $token): void {
                 // After the response: sending takes time only for accounts that exist, which would tell them apart.
-                defer(function () use ($user, $token) {
+                defer(function () use ($user, $token): void {
                     $user->sendPasswordResetNotification($token);
 
                     event(new PasswordResetLinkSent($user));
@@ -76,10 +89,13 @@ class ForgotPassword implements HasValidationRules
         );
     }
 
+    /**
+     * @return array<string, array<int, mixed>>
+     */
     public static function rules(): array
     {
         return [
-            'login' => Guardian::getIdentifierKey()->rules(),
+            'identifier' => Guardian::getIdentifierType()->rules(),
         ];
     }
 }

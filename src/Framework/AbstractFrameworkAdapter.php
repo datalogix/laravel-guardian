@@ -5,7 +5,7 @@ namespace Datalogix\Guardian\Framework;
 use Datalogix\Guardian\Exceptions\FrameworkConfigurationException;
 use Datalogix\Guardian\Features\Feature;
 use Datalogix\Guardian\Fortress;
-use InvalidArgumentException;
+use Illuminate\Routing\Route;
 
 abstract class AbstractFrameworkAdapter implements FrameworkAdapter
 {
@@ -19,9 +19,9 @@ abstract class AbstractFrameworkAdapter implements FrameworkAdapter
     abstract protected function requiredClass(): string;
 
     /**
-     * @return array<string, string>
+     * @return array<string, class-string>
      */
-    abstract protected function pages(): array;
+    abstract protected function bundledPages(): array;
 
     public function isInstalled(): bool
     {
@@ -31,10 +31,20 @@ abstract class AbstractFrameworkAdapter implements FrameworkAdapter
     public function pageAction(string $page): string
     {
         if (! $this->isInstalled()) {
-            throw FrameworkConfigurationException::dependencyMissing($this->framework()->value, $this->package());
+            throw FrameworkConfigurationException::missingDependency($this->framework(), $this->package());
         }
 
-        return $this->addedPages[$page] ?? $this->pages()[$page] ?? throw new InvalidArgumentException("Unknown component [{$page}].");
+        return $this->addedPages[$page] ?? $this->bundledPages()[$page] ?? throw FrameworkConfigurationException::unknownPage($this->framework(), $page);
+    }
+
+    /**
+     * The key a page class is registered under, like `login` for a subclass of the login page an application registers.
+     */
+    public function findPageFor(string $class): ?string
+    {
+        $page = array_search($class, [...$this->bundledPages(), ...$this->addedPages], true);
+
+        return is_string($page) ? $page : null;
     }
 
     public function addPages(array $pages): static
@@ -44,20 +54,20 @@ abstract class AbstractFrameworkAdapter implements FrameworkAdapter
         return $this;
     }
 
-    public function registerPageRoutes(Feature $feature, array|string $middleware): void {}
+    public function registerPageRoutes(Feature $feature, Route $pageRoute, array|string $middleware): void {}
 
-    public function registerFortress(Fortress $fortress): void {}
+    public function prepareFortress(Fortress $fortress): void {}
 
     public function validateFortress(Fortress $fortress): void {}
 
-    public function redirect(string $path, bool $intended = false, bool $navigate = true): mixed
+    public function redirect(string $url, bool $intended = false, bool $navigate = true): mixed
     {
         return $intended
-            ? redirect()->intended($path)
-            : redirect()->to($path);
+            ? redirect()->intended($url)
+            : redirect()->to($url);
     }
 
-    public function notify(string $message, ?string $type = null, array $replace = []): void
+    public function flashStatus(string $message, ?string $type = null, array $replace = []): void
     {
         session()->flash('status', __($message, $replace));
         session()->flash('status_type', $type);

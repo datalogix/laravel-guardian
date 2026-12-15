@@ -3,32 +3,37 @@
 namespace Datalogix\Guardian\Tests\Feature;
 
 use Datalogix\Guardian\Fortress;
+use Datalogix\Guardian\Guardian;
+use Datalogix\Guardian\Testing\Fixtures\Prunables\RecordingPrunable;
 use Datalogix\Guardian\Tests\Fixtures\Plugins\PingPlugin;
-use Datalogix\GuardianPluginKit\Testing\Fixtures\Plugins\RecordingPrunable;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Artisan;
 
-class AboutCommandTest extends TestCase
-{
-    protected function fortresses(): array
-    {
-        return [
-            Fortress::make()->basic()->default(),
-            Fortress::make()->admin()->plugin(PingPlugin::make())->prunable('plans', RecordingPrunable::class),
-        ];
-    }
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    public function test_about_lists_the_fortresses_and_their_features(): void
-    {
-        Artisan::call('about', ['--only' => 'guardian', '--json' => true]);
-        $about = json_decode(Artisan::output(), true)['guardian'];
+defineEnvironment(function () {
+    $this->withFortresses(fn (): array => [
+        Fortress::make()->basic()->default()->domains(['app.test', 'www.app.test']),
+        Fortress::make()->admin()->plugin(PingPlugin::make())->prunable('plans', RecordingPrunable::class),
+    ]);
+});
 
-        $this->assertSame('guard web · livewire · /admin', $about['fortress_admin']);
-        $this->assertSame('ping', $about['fortress_admin_plugins']);
-        $this->assertStringContainsString('ping', $about['fortress_admin_features']);
-        $this->assertStringNotContainsString('ping', $about['fortress_default_features']);
-        $this->assertSame('scheduled daily', $about['pruning']);
-        // No plugin tells the users here: the row says so, without the colour of the terminal.
-        $this->assertSame('recorded, nothing tells the users', $about['fortress_default_security_events']);
-    }
-}
+test('about lists the fortresses and their features', function () {
+    Artisan::call('about', ['--only' => 'guardian', '--json' => true]);
+    $about = json_decode(Artisan::output(), true)['guardian'];
+
+    // The front-end is the one installed: Livewire, or Inertia without it.
+    $framework = Guardian::getFortress('admin')->getFramework()->value;
+
+    expect($about['fortress_default'])->toBe("guard web · {$framework} · app.test, www.app.test, / · default");
+    expect($about['fortress_admin'])->toBe("guard web · {$framework} · /admin");
+    expect($about['fortress_admin_plugins'])->toBe('ping');
+    expect($about)->not->toHaveKey('fortress_default_plugins');
+    // Only those turned on: basic() has the pages of registration and e-mail verification off.
+    expect($about['fortress_admin_features'])->toBe('login, logout, forgot-password, reset-password, confirm-password, ping');
+    expect($about['fortress_default_features'])->toBe('login, logout, forgot-password, reset-password, confirm-password');
+    expect($about['pruning'])->toBe('scheduled daily');
+    // Guardian has no migrations of its own, and these fortresses add none.
+    expect($about['migrations'])->toBe('none in use');
+    // Not required here: no warning.
+    expect($about)->not->toHaveKey('fortress_default_e-mail_verification');
+});

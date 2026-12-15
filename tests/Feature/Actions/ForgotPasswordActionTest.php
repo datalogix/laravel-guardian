@@ -2,178 +2,185 @@
 
 namespace Datalogix\Guardian\Tests\Feature\Actions;
 
+use Closure;
 use Datalogix\Guardian\Actions\ForgotPassword;
-use Datalogix\Guardian\Exceptions\ResetPasswordException;
-use Datalogix\Guardian\Fortress;
+use Datalogix\Guardian\Enums\Identifier;
+use Datalogix\Guardian\Exceptions\PasswordResetException;
 use Datalogix\Guardian\Guardian;
-use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
-use Datalogix\GuardianPluginKit\Testing\Fixtures\RecordingTimebox;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\Testing\Fixtures\RecordingTimebox;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Auth\Notifications\ResetPassword as ResetPasswordNotification;
 use Illuminate\Http\Request;
+use Illuminate\Support\Defer\DeferredCallback;
 use Illuminate\Support\Defer\DeferredCallbackCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Timebox;
+use Mockery;
 
-class ForgotPasswordActionTest extends TestCase
-{
-    public function test_it_sends_a_reset_link_and_dispatches_an_event(): void
-    {
-        Notification::fake();
-        Event::fake([PasswordResetLinkSent::class]);
+it('sends a reset link and dispatches an event', function () {
+    Notification::fake();
+    Event::fake([PasswordResetLinkSent::class]);
 
-        $user = $this->createUser();
+    $user = $this->createUser();
 
-        $status = app(ForgotPassword::class)(['login' => $user->email]);
+    $status = app(ForgotPassword::class)(['identifier' => $user->email]);
 
-        $this->assertSame(ForgotPassword::GENERIC_STATUS, $status);
-        Notification::assertSentTo($user, ResetPasswordNotification::class);
-        Event::assertDispatched(PasswordResetLinkSent::class);
+    expect($status)->toBe(ForgotPassword::GENERIC_STATUS);
+    Notification::assertSentTo($user, ResetPasswordNotification::class);
+    Event::assertDispatched(PasswordResetLinkSent::class);
+});
+
+test('the link is sent after the response so existing accounts take no longer', function () {
+    $this->withDefer();
+    Notification::fake();
+
+    $user = $this->createUser();
+
+    app(ForgotPassword::class)(['identifier' => $user->email]);
+
+    Notification::assertNothingSent();
+
+    app(DeferredCallbackCollection::class)->invoke();
+
+    Notification::assertSentTo($user, ResetPasswordNotification::class);
+});
+
+test('the link is sent even when the response is an error', function () {
+    $this->withDefer();
+    Notification::fake();
+
+    $user = $this->createUser();
+
+    app(ForgotPassword::class)(['identifier' => $user->email]);
+
+    // What InvokeDeferredCallbacks runs after a response of 400 or more.
+    app(DeferredCallbackCollection::class)->invokeWhen(fn (DeferredCallback $callback): bool => $callback->always);
+
+    Notification::assertSentTo($user, ResetPasswordNotification::class);
+});
+
+test('the emailed link is a signed url to the reset page of the fortress', function () {
+    Notification::fake();
+
+    $user = $this->createUser();
+
+    app(ForgotPassword::class)(['identifier' => $user->email]);
+
+    Notification::assertSentTo($user, ResetPasswordNotification::class, function (ResetPasswordNotification $notification) use ($user): bool {
+        $request = Request::create($notification->toMail($user)->actionUrl);
+
+        expect(URL::hasValidSignature($request))->toBeTrue();
+        expect($request->query('identifier'))->toBe($user->email);
+        expect($request->path())->toEndWith('/'.$notification->token);
+
+        return true;
+    });
+});
+
+it('silently returns for users who cannot access the fortress', function () {
+    Notification::fake();
+
+    $user = $this->createUser(['can_access' => false]);
+
+    $status = app(ForgotPassword::class)(['identifier' => $user->email]);
+
+    expect($status)->toBe(ForgotPassword::GENERIC_STATUS);
+    expect(DB::table('password_reset_tokens')->count())->toBe(0);
+    Notification::assertNothingSent();
+});
+
+test('an identifier without a link hashes like the token of a known one', function (Closure $identifier) {
+    $identifier = $identifier();
+    Hash::swap(Mockery::mock(app('hash'))->shouldReceive('make')->once()->passthru()->getMock());
+
+    app(ForgotPassword::class)(['identifier' => $identifier]);
+})->with([
+    'unknown' => [fn (): string => 'nobody@example.com'],
+    'of a user kept out of the fortress' => [fn (): string => test()->createUser(['can_access' => false])->email],
+]);
+
+test('an unknown identifier never reaches the broker', function () {
+    $broker = Mockery::mock(Password::broker())->makePartial();
+    $broker->shouldNotReceive('sendResetLink');
+    Password::shouldReceive('broker')->andReturn($broker);
+
+    app(ForgotPassword::class)(['identifier' => 'nobody@example.com']);
+});
+
+test('a link asked for moments ago adds no hash after the brokers timebox', function () {
+    Notification::fake();
+
+    $user = $this->createUser();
+    app(ForgotPassword::class)(['identifier' => $user->email]);
+
+    Hash::swap(Mockery::mock(app('hash'))->shouldNotReceive('make')->getMock());
+
+    app(ForgotPassword::class)(['identifier' => $user->email]);
+});
+
+it('is rate limited', function () {
+    Notification::fake();
+
+    $user = $this->createUser();
+    $maxAttempts = Guardian::getForgotPasswordFeature()->getMaxAttempts();
+
+    for ($i = 0; $i < $maxAttempts; $i++) {
+        app(ForgotPassword::class)(['identifier' => $user->email]);
     }
 
-    public function test_the_link_is_sent_after_the_response_so_existing_accounts_take_no_longer(): void
-    {
-        $this->withDefer();
-        Notification::fake();
+    $this->expectRateLimited(PasswordResetException::class);
 
-        $user = $this->createUser();
+    app(ForgotPassword::class)(['identifier' => $user->email]);
+});
 
-        app(ForgotPassword::class)(['login' => $user->email]);
+test('rules validate the identifier', function () {
+    expect(ForgotPassword::rules())->toBe(['identifier' => Identifier::Email->rules()]);
+});
 
-        Notification::assertNothingSent();
+it('answers the same whether or not the account exists', function () {
+    Notification::fake();
 
-        app(DeferredCallbackCollection::class)->invoke();
+    $user = $this->createUser();
+    $action = app(ForgotPassword::class);
 
-        Notification::assertSentTo($user, ResetPasswordNotification::class);
+    $known = $action(['identifier' => $user->email]);
+    $throttledByTheBroker = $action(['identifier' => $user->email]);
+    $unknown = $action(['identifier' => 'nobody@example.com']);
+
+    expect($known)->toBe(ForgotPassword::GENERIC_STATUS);
+    expect($throttledByTheBroker)->toBe($known);
+    expect($unknown)->toBe($known);
+    Notification::assertSentToTimes($user, ResetPasswordNotification::class, 1);
+});
+
+test('every answer takes the time of the timebox', function () {
+    Notification::fake();
+    config(['auth.timebox_duration' => 123456]);
+    $timebox = new RecordingTimebox;
+    $this->app->instance(Timebox::class, $timebox);
+
+    $user = $this->createUser();
+    app(ForgotPassword::class)(['identifier' => $user->email]);
+    app(ForgotPassword::class)(['identifier' => 'nobody@example.com']);
+
+    expect($timebox->microseconds)->toBe([123456, 123456]);
+});
+
+it('limits the attempts of an ip across different identifiers', function () {
+    Notification::fake();
+
+    $limit = Guardian::getForgotPasswordFeature()->getMaxAttempts() * ForgotPassword::IP_ATTEMPTS_MULTIPLIER;
+
+    for ($i = 0; $i < $limit; $i++) {
+        expect(app(ForgotPassword::class)(['identifier' => "someone{$i}@example.com"]))->toBe(ForgotPassword::GENERIC_STATUS);
     }
 
-    public function test_the_emailed_link_is_a_signed_url_to_the_reset_page_of_the_fortress(): void
-    {
-        Notification::fake();
+    $this->expectRateLimited(PasswordResetException::class);
 
-        $user = $this->createUser();
-
-        app(ForgotPassword::class)(['login' => $user->email]);
-
-        Notification::assertSentTo($user, ResetPasswordNotification::class, function (ResetPasswordNotification $notification) use ($user) {
-            $request = Request::create($notification->toMail($user)->actionUrl);
-
-            $this->assertTrue(URL::hasValidSignature($request));
-            $this->assertSame($user->email, $request->query('login'));
-            $this->assertStringEndsWith('/'.$notification->token, $request->path());
-
-            return true;
-        });
-    }
-
-    public function test_it_silently_returns_for_users_who_cannot_access_the_fortress(): void
-    {
-        Notification::fake();
-
-        $user = $this->createUser(['can_access' => false]);
-
-        app(ForgotPassword::class)(['login' => $user->email]);
-
-        Notification::assertNothingSent();
-    }
-
-    public function test_it_is_rate_limited(): void
-    {
-        Notification::fake();
-
-        $user = $this->createUser();
-        $maxAttempts = Guardian::getForgotPasswordFeature()->getMaxAttempts();
-
-        for ($i = 0; $i < $maxAttempts; $i++) {
-            app(ForgotPassword::class)(['login' => $user->email]);
-        }
-
-        $this->expectRateLimitedBy(ResetPasswordException::class);
-
-        app(ForgotPassword::class)(['login' => $user->email]);
-    }
-
-    public function test_rules_validate_the_identifier(): void
-    {
-        $this->assertArrayHasKey('login', ForgotPassword::rules());
-    }
-
-    public function test_it_answers_the_same_whether_or_not_the_account_exists(): void
-    {
-        Notification::fake();
-
-        $user = $this->createUser();
-        $action = app(ForgotPassword::class);
-
-        $known = $action(['login' => $user->email]);
-        $throttledByTheBroker = $action(['login' => $user->email]);
-        $unknown = $action(['login' => 'nobody@example.com']);
-
-        $this->assertSame(ForgotPassword::GENERIC_STATUS, $known);
-        $this->assertSame($known, $throttledByTheBroker);
-        $this->assertSame($known, $unknown);
-        Notification::assertSentToTimes($user, ResetPasswordNotification::class, 1);
-    }
-
-    public function test_every_answer_takes_the_time_of_the_timebox(): void
-    {
-        Notification::fake();
-        config(['auth.timebox_duration' => 123456]);
-        $timebox = new RecordingTimebox;
-        $this->app->instance(Timebox::class, $timebox);
-
-        $user = $this->createUser();
-        app(ForgotPassword::class)(['login' => $user->email]);
-        app(ForgotPassword::class)(['login' => 'nobody@example.com']);
-
-        $this->assertSame([123456, 123456], $timebox->durations);
-    }
-
-    public function test_it_limits_the_attempts_of_an_ip_across_different_logins(): void
-    {
-        Notification::fake();
-
-        $limit = Guardian::getForgotPasswordFeature()->getMaxAttempts() * ForgotPassword::IP_ATTEMPTS_MULTIPLIER;
-
-        for ($i = 0; $i < $limit; $i++) {
-            $this->assertSame(ForgotPassword::GENERIC_STATUS, app(ForgotPassword::class)(['login' => "someone{$i}@example.com"]));
-        }
-
-        $this->expectRateLimitedBy(ResetPasswordException::class);
-
-        app(ForgotPassword::class)(['login' => 'one-more@example.com']);
-    }
-
-    public function test_the_limit_of_a_login_still_applies_below_the_limit_of_the_ip(): void
-    {
-        Notification::fake();
-
-        $maxAttempts = Guardian::getForgotPasswordFeature()->getMaxAttempts();
-
-        for ($i = 0; $i < $maxAttempts; $i++) {
-            app(ForgotPassword::class)(['login' => 'same@example.com']);
-        }
-
-        $this->expectRateLimitedBy(ResetPasswordException::class);
-
-        app(ForgotPassword::class)(['login' => 'same@example.com']);
-    }
-
-    protected function withoutThrottling(): array
-    {
-        return [Fortress::make()->basic()->passwordReset(forgotPasswordMaxAttempts: false)];
-    }
-
-    #[WithFortresses('withoutThrottling')]
-    public function test_neither_the_login_nor_the_ip_is_limited_when_throttling_is_off(): void
-    {
-        Notification::fake();
-
-        for ($i = 0; $i < 60; $i++) {
-            $this->assertSame(ForgotPassword::GENERIC_STATUS, app(ForgotPassword::class)(['login' => $i % 2 ? 'same@example.com' : "other{$i}@example.com"]));
-        }
-    }
-}
+    app(ForgotPassword::class)(['identifier' => 'one-more@example.com']);
+});

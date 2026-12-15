@@ -2,9 +2,9 @@
 
 namespace Datalogix\Guardian\Tests\Fixtures\Plugins;
 
+use Datalogix\Guardian\AbstractPlugin;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Tests\Fixtures\Features\PingFeature;
-use Datalogix\GuardianPluginKit\AbstractPlugin;
 
 class PingPlugin extends AbstractPlugin
 {
@@ -19,7 +19,7 @@ class PingPlugin extends AbstractPlugin
     {
         $fortress
             ->feature(PingFeature::class)
-            ->authenticatedRouteMiddleware([fn () => $this->middleware]);
+            ->authenticatedMiddleware('ping', fn (): ?string => $this->middleware);
 
         $fortress->getFeature(PingFeature::class)->configure();
     }

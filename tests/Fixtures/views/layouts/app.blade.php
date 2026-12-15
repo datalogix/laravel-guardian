@@ -1,0 +1,5 @@
+<html>
+<body>
+    <main>{{ $slot }}</main>
+</body>
+</html>

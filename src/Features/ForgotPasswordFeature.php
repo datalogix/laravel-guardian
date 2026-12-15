@@ -7,11 +7,6 @@ use Datalogix\Guardian\Http\Responses\ForgotPasswordResponse;
 
 class ForgotPasswordFeature extends Feature
 {
-    protected function defaultRouteAction()
-    {
-        return $this->resolveComponent('forgot-password');
-    }
-
     protected function defaultRouteSlug(): string
     {
         return 'forgot-password';
@@ -19,7 +14,7 @@ class ForgotPasswordFeature extends Feature
 
     protected function defaultRouteName(): string
     {
-        return 'auth.password.request';
+        return 'auth.password.forgot';
     }
 
     protected function defaultResponse(): string
@@ -32,7 +27,7 @@ class ForgotPasswordFeature extends Feature
         return 3;
     }
 
-    protected function pageName(): string
+    protected function page(): string
     {
         return 'forgot-password';
     }

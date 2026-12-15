@@ -4,52 +4,44 @@ namespace Datalogix\Guardian\Tests\Feature\Http;
 
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Route;
 
-class RequirePasswordTest extends TestCase
-{
-    protected function getEnvironmentSetUp($app): void
-    {
-        $app['config']->set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-        parent::getEnvironmentSetUp($app);
-    }
+defineEnvironment(function ($app) {
+    $app['config']->set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
 
-    protected function fortresses(): array
-    {
-        return [
-            Fortress::make()->basic(),
-            Fortress::make()->admin()->guard('admin'),
-        ];
-    }
+    $this->withFortresses(fn (): array => [
+        Fortress::make()->basic(),
+        Fortress::make()->admin()->guard('admin'),
+    ]);
+});
 
-    protected function setUp(): void
-    {
-        parent::setUp();
+beforeEach(function () {
+    Route::middleware(['web', Guardian::getFortress('admin')->getPasswordConfirmationMiddleware()])
+        ->get('/admin/settings', fn (): string => 'settings');
+});
 
-        Route::middleware(['web', Guardian::getFortress('admin')->getPasswordConfirmationMiddleware()])
-            ->get('/admin/settings', fn () => 'settings');
-    }
+test('a route can ask for a more recent confirmation', function () {
+    Route::middleware(['web', Guardian::getFortress('admin')->getPasswordConfirmationMiddleware().',300'])
+        ->get('/admin/billing', fn (): string => 'billing');
+    $this->actingAs($this->createUser(), 'admin');
 
-    public function test_a_password_confirmed_for_the_fortress_lets_the_user_in(): void
-    {
-        Guardian::getFortress('admin')->markPasswordConfirmed();
+    Guardian::getFortress('admin')->markPasswordConfirmed(at: time() - 600);
 
-        $this->get('/admin/settings')->assertOk();
-    }
+    $this->get('/admin/settings')->assertOk();
+    $this->get('/admin/billing')->assertRedirect(Guardian::getFortress('admin')->getConfirmPasswordUrl());
+});
 
-    public function test_a_password_confirmed_for_another_fortress_does_not(): void
-    {
-        Guardian::getFortress('default')->markPasswordConfirmed();
+test('a json request gets a 423 instead of a redirect', function () {
+    $this->getJson('/admin/settings')
+        ->assertStatus(423)
+        ->assertExactJson(['message' => 'Password confirmation required.']);
+});
 
-        $this->get('/admin/settings')->assertRedirect(Guardian::getFortress('admin')->passwordConfirmationUrl());
-    }
+test('the page asked for is kept for after confirming', function () {
+    $this->actingAs($this->createUser(), 'admin');
 
-    public function test_a_json_request_gets_a_423_instead_of_a_redirect(): void
-    {
-        $this->getJson('/admin/settings')
-            ->assertStatus(423)
-            ->assertExactJson(['message' => 'Password confirmation required.']);
-    }
-}
+    $this->get('/admin/settings')->assertRedirect(Guardian::getFortress('admin')->getConfirmPasswordUrl());
+    expect(session('url.intended'))->toBe(url('/admin/settings'));
+});

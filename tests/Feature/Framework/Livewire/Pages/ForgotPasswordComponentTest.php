@@ -4,52 +4,41 @@ namespace Datalogix\Guardian\Tests\Feature\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Actions\ForgotPassword as ForgotPasswordAction;
 use Datalogix\Guardian\Framework\Livewire\Pages\ForgotPassword;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\Guardian;
+use Datalogix\Guardian\Tests\Concerns\SkipsWithTallkit;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
-use PHPUnit\Framework\Attributes\Group;
 
-#[Group('livewire')]
-class ForgotPasswordComponentTest extends TestCase
-{
-    public function test_it_renders(): void
-    {
-        Livewire::test(ForgotPassword::class)->assertOk();
-    }
+pest()->group('livewire');
 
-    public function test_submit_sends_a_reset_link(): void
-    {
-        Notification::fake();
+uses(SkipsWithTallkit::class);
 
-        $user = $this->createUser();
+test('submit sends a reset link', function () {
+    $this->skipWithTallkit();
 
-        Livewire::test(ForgotPassword::class)
-            ->set('login', $user->email)
-            ->call('submit')
-            ->assertOk();
+    Notification::fake();
 
-        Notification::assertSentTo($user, ResetPassword::class);
-    }
+    $user = $this->createUser();
 
-    public function test_submit_gives_the_same_answer_for_an_unknown_login(): void
-    {
-        Notification::fake();
+    Livewire::test(ForgotPassword::class)
+        ->set('identifier', $user->email)
+        ->call('submit')
+        ->assertRedirect(Guardian::getForgotPasswordFeature()->getUrl());
 
-        Livewire::test(ForgotPassword::class)
-            ->set('login', 'nobody@example.com')
-            ->call('submit')
-            ->assertHasNoErrors();
+    Notification::assertSentTo($user, ResetPassword::class);
+});
 
-        $this->assertSame(__(ForgotPasswordAction::GENERIC_STATUS), session('status'));
-        Notification::assertNothingSent();
-    }
+test('submit gives the same answer for an unknown identifier', function () {
+    $this->skipWithTallkit();
 
-    public function test_submit_validates_the_login_field(): void
-    {
-        Livewire::test(ForgotPassword::class)
-            ->set('login', 'not-an-email')
-            ->call('submit')
-            ->assertHasErrors('login');
-    }
-}
+    Notification::fake();
+
+    Livewire::test(ForgotPassword::class)
+        ->set('identifier', 'nobody@example.com')
+        ->call('submit')
+        ->assertHasNoErrors();
+
+    expect(session('status'))->toBe(__(ForgotPasswordAction::GENERIC_STATUS));
+    Notification::assertNothingSent();
+});

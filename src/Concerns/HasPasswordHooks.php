@@ -11,53 +11,36 @@ use Illuminate\Database\Eloquent\Model;
 trait HasPasswordHooks
 {
     /**
-     * @var array<int, Closure(static): array<int, mixed>>|null
+     * @var array<string, Closure(static): array<int, mixed>>
      */
-    protected ?array $newPasswordRules = null;
+    protected array $newPasswordRules = [];
 
     /**
-     * @var array<int, Closure(Model, string, string): ?array<string, mixed>>|null
+     * @var array<string, Closure(Model, string, string, static): ?array<string, mixed>>
      */
-    protected ?array $savingPasswordCallbacks = null;
+    protected array $savingPasswordHooks = [];
 
     /**
-     * @var array<int, Closure(Model, string): void>|null
+     * @var array<string, Closure(Model, string, static): void>
      */
-    protected ?array $passwordVerifiedCallbacks = null;
+    protected array $passwordVerifiedHooks = [];
 
     /**
-     * @return array<int, Closure(static): array<int, mixed>>
-     */
-    protected function coreNewPasswordRules(): array
-    {
-        return [];
-    }
-
-    /**
-     * @return array<int, Closure(Model, string, string): ?array<string, mixed>>
-     */
-    protected function coreSavingPasswordCallbacks(): array
-    {
-        return [];
-    }
-
-    /**
-     * @return array<int, Closure(Model, string): void>
-     */
-    protected function corePasswordVerifiedCallbacks(): array
-    {
-        return [];
-    }
-
-    /**
-     * More rules for a password the user chooses, after those of Laravel's `Password::default()`.
+     * More rules for a password the user chooses, after those of Laravel's `Password::default()`. On a change or a
+     * reset, those of the other fortresses of the user count too.
      *
      * @param  Closure(static): array<int, mixed>  $rules
      */
-    public function newPasswordRules(Closure $rules): static
+    public function newPasswordRules(string $name, Closure $rules): static
     {
-        $this->newPasswordRules ??= $this->coreNewPasswordRules();
-        $this->newPasswordRules[] = $rules;
+        $this->newPasswordRules[$name] = $rules;
+
+        return $this;
+    }
+
+    public function withoutNewPasswordRules(string $name): static
+    {
+        unset($this->newPasswordRules[$name]);
 
         return $this;
     }
@@ -69,7 +52,7 @@ trait HasPasswordHooks
     {
         $rules = [];
 
-        foreach ($this->newPasswordRules ??= $this->coreNewPasswordRules() as $callback) {
+        foreach ($this->newPasswordRules as $callback) {
             $rules = [...$rules, ...$callback($this)];
         }
 
@@ -77,51 +60,62 @@ trait HasPasswordHooks
     }
 
     /**
-     * Before a new password is saved, in the transaction that saves it, with the user still holding the
-     * previous one. `$reason` is `change`, `reset`, or one of a plugin. An exception
-     * refuses the password; the columns returned are saved with it.
+     * Before a new password is saved, in the transaction that saves it, with the user still holding the previous one.
+     * `$reason` is `change`, `reset`, or one of a plugin. An exception refuses the password; the columns returned are
+     * saved with it, but never the password column. The password is the same in every fortress of the user: the hooks
+     * of each one whose users model it is, and which `canAccess()` it, run too, after those of the current one.
+     * Registering doesn't run them, as the user isn't saved yet.
      *
-     * @param  Closure(Model, string, string): ?array<string, mixed>  $callback
+     * @param  Closure(Model, string, string, static): ?array<string, mixed>  $callback
      */
-    public function savingPassword(Closure $callback): static
+    public function savingPassword(string $name, Closure $callback): static
     {
-        $this->savingPasswordCallbacks ??= $this->coreSavingPasswordCallbacks();
-        $this->savingPasswordCallbacks[] = $callback;
+        $this->savingPasswordHooks[$name] = $callback;
+
+        return $this;
+    }
+
+    public function withoutSavingPassword(string $name): static
+    {
+        unset($this->savingPasswordHooks[$name]);
 
         return $this;
     }
 
     /**
+     * Runs the `savingPassword()` hooks: called by `storePassword()` of `SavesNewPassword`, which runs those of every
+     * fortress of the user.
+     *
      * @return array<string, mixed> The columns to save with the password.
      */
-    public function savingPasswordFor(Model $user, string $password, string $reason): array
+    public function collectSavingPasswordAttributes(Model $user, string $password, string $reason): array
     {
         $attributes = [];
 
-        foreach ($this->savingPasswordCallbacks ??= $this->coreSavingPasswordCallbacks() as $callback) {
-            $attributes = [...$attributes, ...($callback($user, $password, $reason) ?? [])];
+        foreach ($this->savingPasswordHooks as $callback) {
+            $attributes = [...$attributes, ...($callback($user, $password, $reason, $this) ?? [])];
         }
 
         return $attributes;
     }
 
     /**
-     * Once the password typed on signing in was right, before the authentication steps.
+     * Once the password typed on logging in was right, for a user the fortress lets in, before the authentication
+     * steps.
      *
-     * @param  Closure(Model, string): void  $callback
+     * @param  Closure(Model, string, static): void  $callback
      */
-    public function passwordVerified(Closure $callback): static
+    public function passwordVerified(string $name, Closure $callback): static
     {
-        $this->passwordVerifiedCallbacks ??= $this->corePasswordVerifiedCallbacks();
-        $this->passwordVerifiedCallbacks[] = $callback;
+        $this->passwordVerifiedHooks[$name] = $callback;
 
         return $this;
     }
 
-    public function passwordWasVerified(Model $user, string $password): void
+    public function withoutPasswordVerified(string $name): static
     {
-        foreach ($this->passwordVerifiedCallbacks ??= $this->corePasswordVerifiedCallbacks() as $callback) {
-            $callback($user, $password);
-        }
+        unset($this->passwordVerifiedHooks[$name]);
+
+        return $this;
     }
 }

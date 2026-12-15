@@ -3,60 +3,52 @@
 namespace Datalogix\Guardian\Tests\Feature\Actions;
 
 use Datalogix\Guardian\Actions\Logout;
-use Datalogix\Guardian\Fortress;
+use Datalogix\Guardian\Enums\AccountEvent;
+use Datalogix\Guardian\Events\AccountEventRecorded;
+use Datalogix\Guardian\Events\LoggingOut;
 use Datalogix\Guardian\Guardian;
-use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Event;
+use RuntimeException;
 
-class LogoutActionTest extends TestCase
-{
-    protected function getEnvironmentSetUp($app): void
-    {
-        $app['config']->set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
+test('logging out records the event', function () {
+    Event::fake([AccountEventRecorded::class]);
+    $user = $this->createUser();
+    $this->actingAs($user);
 
-        parent::getEnvironmentSetUp($app);
-    }
+    app(Logout::class)();
 
-    protected function withAnAdminFortress(): array
-    {
-        return [Fortress::make()->basic(), Fortress::make()->admin()->guard('admin')];
-    }
+    $this->assertAccountEventRecorded(AccountEvent::LoggedOut, $user);
+});
 
-    public function test_it_logs_the_user_out(): void
-    {
-        $user = $this->createUser();
-        $this->actingAs($user);
+it('regenerates the session token', function () {
+    $this->actingAs($this->createUser());
 
-        $this->assertTrue(Guardian::isAuthenticated());
+    $originalToken = session()->token();
 
-        app(Logout::class)();
+    app(Logout::class)();
 
-        $this->assertFalse(Guardian::isAuthenticated());
-    }
+    expect(session()->token())->not->toBe($originalToken);
+});
 
-    public function test_it_regenerates_the_session_token(): void
-    {
-        $this->actingAs($this->createUser());
+test('logging out tells the listeners first', function () {
+    $user = $this->createUser();
+    $this->actingAs($user);
+    $authenticated = null;
+    Event::listen(LoggingOut::class, function (LoggingOut $event) use (&$authenticated): void {
+        $authenticated = $event->user?->is(Guardian::user());
+    });
 
-        $originalToken = session()->token();
+    app(Logout::class)();
 
-        app(Logout::class)();
+    expect($authenticated)->toBeTrue();
+    $this->assertGuest();
+});
 
-        $this->assertNotSame($originalToken, session()->token());
-    }
+test('a listener that fails still lets the user out', function () {
+    $user = $this->createUser();
+    $this->actingAs($user);
+    Event::listen(LoggingOut::class, fn () => throw new RuntimeException('listener failed'));
 
-    #[WithFortresses('withAnAdminFortress')]
-    public function test_it_forgets_the_remember_me_of_the_other_fortresses(): void
-    {
-        $this->actingAs($this->createUser());
-        $admin = Auth::guard('admin')->getRecallerName();
-        $this->app['request']->cookies->set($admin, 'remembered');
-
-        app(Logout::class)();
-
-        $this->assertTrue(Cookie::hasQueued($admin));
-        $this->assertLessThan(time(), Cookie::queued($admin)->getExpiresTime());
-    }
-}
+    expect(fn () => app(Logout::class)())->toThrow(RuntimeException::class, 'listener failed')
+        ->and(Guardian::isAuthenticated())->toBeFalse();
+});

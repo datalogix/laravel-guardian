@@ -3,35 +3,46 @@
 namespace Datalogix\Guardian\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Actions\Login as LoginAction;
-use Datalogix\Guardian\Contracts\Identifier;
+use Datalogix\Guardian\Contracts\IdentifierType;
 use Datalogix\Guardian\Guardian;
 use Livewire\Attributes\Locked;
 
 class Login extends Page
 {
     #[Locked]
-    public Identifier $identifierKey;
+    public IdentifierType $identifierType;
 
-    public string $login = '';
+    public string $identifier = '';
 
     public string $password = '';
 
     public bool $remember = false;
 
-    public function mount()
+    protected function getTitle(): ?string
     {
-        $this->identifierKey = Guardian::getIdentifierKey();
+        return __('Log in');
     }
 
+    /**
+     * @return void
+     */
+    public function mount()
+    {
+        $this->identifierType = Guardian::getIdentifierType();
+    }
+
+    /**
+     * @return mixed
+     */
     public function submit()
     {
         return $this->forgettingSecrets(function () {
             $action = app(LoginAction::class);
-            $data = $this->validate($action::rules());
+            $data = $this->validate($action::rules(), [], $action::validationAttributes());
 
             $result = $action($data, $this->remember);
 
-            return Guardian::respondToAuthenticationFlow($result, Guardian::getLoginFeature()->getResponse());
+            return $result->toResponse(Guardian::getLoginFeature()->getResponse());
         }, 'password');
     }
 }

@@ -7,58 +7,56 @@ use Datalogix\Guardian\FortressRegistry;
 use Datalogix\Guardian\Framework\FrameworkResolver;
 use Datalogix\Guardian\Guardian;
 use Datalogix\Guardian\Http\Middleware\Authenticate;
-use Datalogix\Guardian\Response\Redirector;
+use Datalogix\Guardian\Support\Routing\Redirector;
 use Datalogix\Guardian\Tests\Fixtures\Adapters\UninstalledInertiaAdapter;
 use Datalogix\Guardian\Tests\Fixtures\Adapters\UninstalledLivewireAdapter;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Inertia\Inertia;
 
-class HeadlessFortressTest extends TestCase
-{
-    protected function getEnvironmentSetUp($app): void
-    {
-        $resolver = $app->make(FrameworkResolver::class);
-        $resolver->register(new UninstalledLivewireAdapter);
-        $resolver->register(new UninstalledInertiaAdapter);
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-        parent::getEnvironmentSetUp($app);
-    }
+defineEnvironment(function ($app) {
+    $resolver = $app->make(FrameworkResolver::class);
+    $resolver->register(new UninstalledLivewireAdapter);
+    $resolver->register(new UninstalledInertiaAdapter);
 
-    protected function fortresses(): array
-    {
-        return [
-            Fortress::make()
-                ->id('default')->default()
-                ->middleware(['web'])
-                ->authMiddleware([Authenticate::class])
-                ->login(routeAction: fn () => 'my own login page')
-                ->logout(),
-        ];
-    }
+    $this->withFortresses(fn (): array => [
+        Fortress::make()
+            ->id('default')->default()
+            ->middleware(['web'])
+            ->authenticatedMiddleware('authenticate', Authenticate::class)
+            ->login(routeAction: fn (): string => 'my own login page')
+            ->logout(),
+    ]);
+});
 
-    public function test_the_app_boots_and_validates_without_any_front_end(): void
-    {
-        app(FortressRegistry::class)->validate();
+test('the app boots and validates without any front-end', function () {
+    app(FortressRegistry::class)->validate();
 
-        $this->assertFalse(Guardian::getDefaultFortress()->getFrameworkAdapter()->isInstalled());
-    }
+    expect(Guardian::getDefaultFortress()->getFrameworkAdapter()->isInstalled())->toBeFalse();
+});
 
-    public function test_the_custom_login_page_is_served(): void
-    {
-        $this->get(Guardian::getLoginFeature()->getUrl())->assertOk()->assertSee('my own login page');
-    }
+test('the custom login page is served', function () {
+    $this->get(Guardian::getLoginFeature()->getUrl())->assertOk()->assertSee('my own login page');
+});
 
-    public function test_the_redirector_falls_back_to_plain_http_redirects(): void
-    {
-        $this->assertSame(url('/somewhere'), Redirector::redirect('/somewhere')->getTargetUrl());
-        $this->assertSame(Guardian::getLoginFeature()->getUrl(), Redirector::redirectToLogin()->getTargetUrl());
-    }
+test('the redirector falls back to plain http redirects', function () {
+    expect(Redirector::redirect('/somewhere')->getTargetUrl())->toBe(url('/somewhere'));
+    expect(Redirector::redirectToLogin()->getTargetUrl())->toBe(Guardian::getLoginFeature()->getUrl());
+});
 
-    public function test_logout_redirects_to_the_login(): void
-    {
-        $this->actingAs($this->createUser());
+test('logout redirects to the login', function () {
+    $this->actingAs($this->createUser());
 
-        $this->post(Guardian::getLogoutFeature()->getUrl())->assertRedirect(Guardian::getLoginFeature()->getUrl());
+    $this->post(Guardian::getLogoutFeature()->getUrl())->assertRedirect(Guardian::getLoginFeature()->getUrl());
 
-        $this->assertGuest();
-    }
-}
+    $this->assertGuest();
+});
+
+test('an inertia request to log out gets a plain redirect without inertia-laravel', function () {
+    $this->actingAs($this->createUser());
+
+    $this->post(Guardian::getLogoutFeature()->getUrl(), [], ['X-Inertia' => 'true'])
+        ->assertRedirect(Guardian::getLoginFeature()->getUrl());
+
+    $this->assertGuest();
+})->skip(class_exists(Inertia::class), 'Only without inertiajs/inertia-laravel.');

@@ -7,79 +7,82 @@ use Datalogix\Guardian\Exceptions\FrameworkConfigurationException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Inertia\InertiaAdapter;
 use Datalogix\Guardian\Framework\Livewire\LivewireAdapter;
+use Datalogix\Guardian\Framework\Livewire\Pages\ConfirmPassword;
+use Datalogix\Guardian\Framework\Livewire\Pages\EmailVerificationPrompt;
+use Datalogix\Guardian\Framework\Livewire\Pages\ForgotPassword;
 use Datalogix\Guardian\Framework\Livewire\Pages\Login;
-use Datalogix\Guardian\Framework\Livewire\Pages\SignUp;
+use Datalogix\Guardian\Framework\Livewire\Pages\Register;
+use Datalogix\Guardian\Framework\Livewire\Pages\ResetPassword;
+use Datalogix\Guardian\Http\Controllers\LogoutController;
+use Datalogix\Guardian\Http\Controllers\VerifyEmailController;
 use Datalogix\Guardian\Tests\Fixtures\Adapters\UninstalledInertiaAdapter;
 use Datalogix\Guardian\Tests\Fixtures\Adapters\UninstalledLivewireAdapter;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
-use PHPUnit\Framework\Attributes\Group;
+use Inertia\Inertia;
+use Livewire\Livewire;
 
-class FrameworkAdaptersTest extends TestCase
-{
-    public function test_each_adapter_knows_its_framework_and_package(): void
-    {
-        $this->assertSame(Framework::Livewire, (new LivewireAdapter)->framework());
-        $this->assertSame('livewire/livewire', (new LivewireAdapter)->package());
-        $this->assertSame(Framework::Inertia, (new InertiaAdapter)->framework());
-        $this->assertSame('inertiajs/inertia-laravel', (new InertiaAdapter)->package());
-    }
+test('each adapter knows its framework and package', function () {
+    expect((new LivewireAdapter)->framework())->toBe(Framework::Livewire);
+    expect((new LivewireAdapter)->package())->toBe('livewire/livewire');
+    expect((new InertiaAdapter)->framework())->toBe(Framework::Inertia);
+    expect((new InertiaAdapter)->package())->toBe('inertiajs/inertia-laravel');
+});
 
-    public function test_an_adapter_refuses_to_provide_pages_when_its_package_is_missing(): void
-    {
-        $this->expectException(FrameworkConfigurationException::class);
-        $this->expectExceptionMessage('livewire/livewire');
+test('each bundled adapter is installed only with its package', function () {
+    expect(app(LivewireAdapter::class)->isInstalled())->toBe(class_exists(Livewire::class));
+    expect(app(InertiaAdapter::class)->isInstalled())->toBe(class_exists(Inertia::class));
+});
 
-        (new UninstalledLivewireAdapter)->pageAction('login');
-    }
+test('an adapter refuses to provide pages when its package is missing', function (string $adapter, Framework $framework, string $package) {
+    expect(fn () => (new $adapter)->pageAction('login'))
+        ->toThrow(FrameworkConfigurationException::class, FrameworkConfigurationException::missingDependency($framework, $package)->getMessage());
+})->with([
+    'livewire' => [UninstalledLivewireAdapter::class, Framework::Livewire, 'livewire/livewire'],
+    'inertia' => [UninstalledInertiaAdapter::class, Framework::Inertia, 'inertiajs/inertia-laravel'],
+]);
 
-    public function test_the_inertia_adapter_names_its_package_when_it_is_missing(): void
-    {
-        $this->expectException(FrameworkConfigurationException::class);
-        $this->expectExceptionMessage('inertiajs/inertia-laravel');
+// Livewire is installed here, so only the adapter saying it is not keeps the middleware away from it.
+test('a missing livewire is not told about the fortress', function () {
+    // Livewire keeps its persistent middleware in a static list, for the whole run: a name of this test alone.
+    $fortress = Fortress::make()->id('plain')->basic()->middleware(['uninstalled-livewire-only'], isPersistent: true);
 
-        (new UninstalledInertiaAdapter)->pageAction('login');
-    }
+    (new UninstalledLivewireAdapter)->prepareFortress($fortress);
 
-    public function test_a_missing_livewire_leaves_the_fortress_untouched(): void
-    {
-        $fortress = Fortress::make()->id('plain')->middleware(['custom'], isPersistent: true);
+    expect(Livewire::getPersistentMiddleware())->not->toContain('uninstalled-livewire-only');
+})->group('livewire');
 
-        $adapter = new UninstalledLivewireAdapter;
+test('the livewire adapter lists the component of every enabled page', function () {
+    $fortress = Fortress::make()->livewire()->product('pages');
 
-        $adapter->registerFortress($fortress);
-        $adapter->cacheComponents($fortress);
+    $this->assertEqualsCanonicalizing(
+        [Login::class, Register::class, ForgotPassword::class, ResetPassword::class, ConfirmPassword::class, EmailVerificationPrompt::class],
+        array_values((new LivewireAdapter)->components($fortress)),
+    );
+})->group('livewire');
 
-        $this->assertSame(['custom'], $fortress->pullPersistentMiddleware());
-        $this->assertFileDoesNotExist($adapter->componentCachePath($fortress));
-    }
+test('the livewire adapter only registers the components of enabled features', function () {
+    $fortress = Fortress::make()->livewire()->id('login-only')->login();
 
-    #[Group('livewire')]
-    public function test_the_livewire_adapter_registers_every_bundled_page_component(): void
-    {
-        $fortress = Fortress::make()->livewire()->basic('pages')->signUp();
+    expect(array_values((new LivewireAdapter)->components($fortress)))->toBe([Login::class]);
+})->group('livewire');
 
-        $components = (new LivewireAdapter)->components($fortress);
+test('the livewire adapter ignores the route actions that are not livewire components', function () {
+    $fortress = Fortress::make()->livewire()->id('mixed')
+        ->login(routeAction: fn (): string => 'a closure')
+        ->registration(routeAction: LogoutController::class)
+        ->passwordReset(
+            forgotPasswordRouteAction: [VerifyEmailController::class, '__invoke'],
+            resetPasswordRouteAction: false,
+        )
+        ->logout();
 
-        $this->assertContains(Login::class, $components);
-        $this->assertContains(SignUp::class, $components);
-        $this->assertSame([], $fortress->pullPersistentMiddleware());
-    }
+    expect((new LivewireAdapter)->components($fortress))->toBe([]);
+})->group('livewire');
 
-    #[Group('livewire')]
-    public function test_the_livewire_adapter_only_registers_the_components_of_enabled_features(): void
-    {
-        $fortress = Fortress::make()->livewire()->id('login-only')->login();
+test('the default redirect is a plain http redirect', function () {
+    $adapter = new UninstalledLivewireAdapter;
 
-        $this->assertSame([Login::class], array_values((new LivewireAdapter)->components($fortress)));
-    }
+    expect($adapter->redirect('/to')->getTargetUrl())->toBe(url('/to'));
 
-    public function test_the_default_redirect_is_a_plain_http_redirect(): void
-    {
-        $adapter = new UninstalledLivewireAdapter;
-
-        $this->assertSame(url('/to'), $adapter->redirect('/to')->getTargetUrl());
-
-        session()->put('url.intended', url('/back-to'));
-        $this->assertSame(url('/back-to'), $adapter->redirect('/to', intended: true)->getTargetUrl());
-    }
-}
+    session()->put('url.intended', url('/back-to'));
+    expect($adapter->redirect('/to', intended: true)->getTargetUrl())->toBe(url('/back-to'));
+});

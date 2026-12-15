@@ -2,55 +2,88 @@
 
 namespace Datalogix\Guardian;
 
-use Closure;
-use Datalogix\Guardian\Actions\Login;
+use Datalogix\Guardian\Commands\InstallCommand;
+use Datalogix\Guardian\Commands\LogoutCommand;
+use Datalogix\Guardian\Commands\PruneCommand;
 use Datalogix\Guardian\Enums\AccountEvent;
-use Datalogix\Guardian\Enums\IdentifierKey;
+use Datalogix\Guardian\Enums\Identifier;
 use Datalogix\Guardian\Events\PasswordChanged;
-use Datalogix\Guardian\Exceptions\UnsupportedAuthGuardException;
 use Datalogix\Guardian\Features\Feature;
 use Datalogix\Guardian\Framework\FrameworkResolver;
 use Datalogix\Guardian\Framework\Inertia\InertiaServiceProvider;
 use Datalogix\Guardian\Framework\Inertia\PageTranslations;
 use Datalogix\Guardian\Framework\Livewire\LivewireServiceProvider;
-use Datalogix\Guardian\Support\EventTypes;
-use Datalogix\Guardian\Support\GuestRedirect;
-use Datalogix\Guardian\Support\Identifiers;
-use Datalogix\Guardian\Support\Pruning;
-use Datalogix\Guardian\Support\RequestOrigin;
-use Datalogix\Guardian\Support\UserData;
+use Datalogix\Guardian\Listeners\ClearAccountLoginFailures;
+use Datalogix\Guardian\Listeners\ForgetDeletedUser;
+use Datalogix\Guardian\Support\Flow\AuthenticationStepInstances;
+use Datalogix\Guardian\Support\HumanTime;
+use Datalogix\Guardian\Support\Plugins\RegistersPluginFiles;
+use Datalogix\Guardian\Support\Registries\EventTypes;
+use Datalogix\Guardian\Support\Registries\Identifiers;
+use Datalogix\Guardian\Support\Requests\RequestOrigin;
+use Datalogix\Guardian\Support\Routing\GuestRedirect;
+use Datalogix\Guardian\Support\Routing\NotificationUrls;
 use Illuminate\Auth\Events\PasswordReset;
-use Illuminate\Auth\Notifications\ResetPassword;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Console\Scheduling\Schedule;
-use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Console\AboutCommand;
+use Illuminate\Foundation\Http\Kernel as FoundationHttpKernel;
+use Illuminate\Http\Middleware\TrustHosts;
 use Illuminate\Log\Context\Repository as Context;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Context as ContextFacade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Str;
 
 class GuardianServiceProvider extends ServiceProvider
 {
+    use RegistersPluginFiles;
+
+    /**
+     * Those that undo or list the migrations: they load every one, as one of a feature turned off since it ran must
+     * still be found.
+     */
+    public const ALL_MIGRATIONS_COMMANDS = ['migrate:rollback', 'migrate:reset', 'migrate:status'];
+
+    /**
+     * Those that repair or set up the application: a fortress failing its checks, or a stale cached config, must not
+     * keep them from running.
+     */
+    public const MAINTENANCE_COMMANDS = [
+        'config:*', 'cache:clear', 'optimize:clear', 'route:clear', 'view:clear', 'package:discover', 'vendor:publish',
+    ];
+
+    /**
+     * Those that create the tables: the column of the identifier may be one their migrations add.
+     */
+    public const SCHEMA_COMMANDS = ['migrate', 'migrate:*', 'db:*'];
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/guardian.php', 'guardian');
 
-        $this->app->scoped('guardian', fn () => new GuardianManager);
+        // Scoped: each request and job builds a new manager, which starts on the default fortress, so
+        // getCurrentFortress() is not null outside the fortresses' routes either.
+        $this->app->scoped('guardian', function ($app): GuardianManager {
+            $manager = new GuardianManager;
+            $manager->setCurrentFortress($app->make(FortressRegistry::class)->findDefault());
+
+            return $manager;
+        });
         $this->app->alias('guardian', GuardianManager::class);
-        $this->app->singleton(FortressRegistry::class, fn () => new FortressRegistry);
+        $this->app->singleton(FortressRegistry::class);
 
         $this->app->singleton(FrameworkResolver::class);
         $this->app->singleton(PageTranslations::class);
-        $this->app->singleton(EventTypes::class, fn () => (new EventTypes)
+        $this->app->scoped(ClearAccountLoginFailures::class);
+        $this->app->scoped(AuthenticationStepInstances::class);
+        $this->app->scoped(HumanTime::class);
+        $this->app->singleton(EventTypes::class, fn (): EventTypes => (new EventTypes)
             ->addAccountEvents(AccountEvent::class)
-            ->addSignInMethod('sign_up', fn () => __('Signed up')));
-        $this->app->singleton(Identifiers::class, fn () => (new Identifiers)->add(IdentifierKey::class));
+            ->addLoginMethod('password', fn (): string => __('Logged in'), fn (): string => __('Failed login: wrong password'))
+            ->addLoginMethod('register', fn (): string => __('Registered')));
+        $this->app->singleton(Identifiers::class, fn (): Identifiers => (new Identifiers)->add(Identifier::class));
 
         $this->app->register(LivewireServiceProvider::class);
         $this->app->register(InertiaServiceProvider::class);
@@ -62,39 +95,41 @@ class GuardianServiceProvider extends ServiceProvider
             RequestOrigin::markAsConsole($this->app['request']);
         }
 
-        // Laravel reads JSON translations only from the paths registered and the app's lang/: the published files
-        // are registered after the bundled ones to win over them, and the app's lang/{locale}.json still wins over both.
-        $this->loadJsonTranslationsFrom(__DIR__.'/../resources/lang');
-        $this->loadJsonTranslationsFrom($this->app->langPath('vendor/guardian'));
+        $this->registerTranslations(__DIR__.'/../resources/lang', 'guardian');
 
         $this->publishes([
             __DIR__.'/../config/guardian.php' => config_path('guardian.php'),
         ], 'guardian-config');
 
-        $this->publishes([
-            __DIR__.'/../resources/lang' => $this->app->langPath('vendor/guardian'),
-        ], 'guardian-lang');
+        $this->app->booted(function (): void {
+            $registry = $this->app->make(FortressRegistry::class);
+            $registry->seal();
 
-        app()->booted(function () {
-            // Right after installing, before any is registered: artisan (package:discover, vendor:publish) must still run.
-            if ($this->app->runningInConsole() && app(FortressRegistry::class)->all() === []) {
+            // Right after installing, before any is registered: every Artisan command must still run, like publishing
+            // the config. On the web, the checks below throw `noneRegistered()` while developing.
+            if ($this->app->runningInConsole() && $registry->all() === []) {
                 return;
             }
 
-            app(FortressRegistry::class)->validate();
+            if ($this->validatesFortresses()) {
+                // Never on the web: reading the schema would query the database on every request while developing.
+                $registry->validate(checksSchema: $this->app->runningInConsole() && ! $this->runningCommand(static::SCHEMA_COMMANDS));
+            }
 
-            $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
+            if (! $this->app->routesAreCached()) {
+                $registry->registerRoutes();
+            }
 
-            $fortresses = app(FortressRegistry::class)->all();
+            $fortresses = $registry->all();
 
             $this->loadMigrationsConditionally($fortresses);
 
             $this->schedulePruningConditionally($fortresses);
 
-            $this->registerNotificationUrlsConditionally($fortresses);
+            NotificationUrls::register($fortresses);
 
             $this->forgetDeletedUsersConditionally($fortresses);
-            $this->clearAccountFailuresOnPasswordChangeConditionally($fortresses);
+            $this->clearAccountLoginFailuresOnPasswordChangeConditionally($fortresses);
 
             if ($this->app->runningInConsole()) {
                 $this->addAboutSection($fortresses);
@@ -110,26 +145,47 @@ class GuardianServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([
-                Commands\PruneCommand::class,
-                Commands\SignOutCommand::class,
+                InstallCommand::class,
+                PruneCommand::class,
+                LogoutCommand::class,
             ]);
         }
     }
 
+    public static function loadsMigrations(): bool
+    {
+        return config('guardian.migrations') !== false;
+    }
+
+    /**
+     * In the terminal, but not in the maintenance commands. On the web only while developing, without cached routes:
+     * `route:cache` checked those, in the terminal.
+     */
+    protected function validatesFortresses(): bool
+    {
+        if ($this->app->runningInConsole()) {
+            return ! $this->runningCommand(static::MAINTENANCE_COMMANDS);
+        }
+
+        return ! $this->app->routesAreCached() && (config('app.debug') || ! $this->app->isProduction());
+    }
+
+    /**
+     * @param  array<string, Fortress>  $fortresses
+     */
     protected function loadMigrationsConditionally(array $fortresses): void
     {
-        if (! (config('guardian.migrations') ?? true)) {
+        if (! static::loadsMigrations()) {
             return;
         }
 
-        // Undoing them, all of them: one of a feature turned off since it ran must still be found. Not on
-        // migrating, which would add the columns of features nobody uses.
-        $undoing = $this->app->runningConsoleCommand('migrate:rollback', 'migrate:reset', 'migrate:status');
+        // Every one only for those: on migrating, it would add the columns of features nobody uses.
+        $loadsAll = $this->runningCommand(static::ALL_MIGRATIONS_COMMANDS);
         $migrations = [];
 
         foreach ($fortresses as $fortress) {
             foreach ($fortress->getMigrations() as $path => $isUsed) {
-                if ($isUsed || $undoing) {
+                if ($isUsed || $loadsAll) {
                     $migrations[$path] = $path;
                 }
             }
@@ -141,97 +197,81 @@ class GuardianServiceProvider extends ServiceProvider
     }
 
     /**
-     * Registered globally: queued e-mails render their links in a queue worker.
+     * With the domain of the request: the worker has no host, and would link to the first domain of the fortress.
      */
-    protected function registerNotificationUrlsConditionally(array $fortresses): void
-    {
-        $fortresses = collect($fortresses);
-
-        if (ResetPassword::$createUrlCallback === null
-            && $fortresses->some(fn ($fortress) => $fortress->getResetPasswordFeature()->hasFeature())) {
-            ResetPassword::createUrlUsing(fn (mixed $notifiable, string $token) => static::fortressLinkingTo(
-                $notifiable,
-                fn (Fortress $fortress) => $fortress->getResetPasswordFeature()->hasFeature(),
-            )->getResetPasswordUrl($token, $notifiable));
-        }
-
-        if (VerifyEmail::$createUrlCallback === null
-            && $fortresses->some(fn ($fortress) => $fortress->getEmailVerificationVerifyFeature()->hasFeature())) {
-            VerifyEmail::createUrlUsing(fn (mixed $notifiable) => static::fortressLinkingTo(
-                $notifiable,
-                fn (Fortress $fortress) => $fortress->getEmailVerificationVerifyFeature()->hasFeature(),
-            )->getVerifyEmailUrl($notifiable));
-        }
-    }
-
-    /**
-     * The e-mail may be sent from a fortress without the page, such as Laravel's own e-mail to a new user:
-     * the link goes to the first fortress with the page that lets the user in, or else to any with the page.
-     */
-    protected static function fortressLinkingTo(mixed $notifiable, Closure $hasPage): Fortress
-    {
-        $current = Guardian::getCurrentOrDefaultFortress();
-
-        if ($hasPage($current)) {
-            return $current;
-        }
-
-        $fortresses = array_filter(Guardian::getFortresses(), $hasPage);
-
-        return Arr::first(
-            $fortresses,
-            fn (Fortress $fortress) => ! $notifiable instanceof Authenticatable || $fortress->canAccess($notifiable),
-        ) ?? Arr::first($fortresses) ?? $current;
-    }
-
     protected function carryCurrentFortressToQueuedJobs(): void
     {
-        ContextFacade::dehydrating(function (Context $context) {
-            if ($fortress = Guardian::getCurrentFortress()) {
+        ContextFacade::dehydrating(function (Context $context): void {
+            if (($fortress = Guardian::getCurrentFortress()) instanceof Fortress) {
                 $context->addHidden('guardian.fortress', $fortress->getId());
+            }
+
+            if ($domain = Guardian::getCurrentDomain()) {
+                $context->addHidden('guardian.domain', $domain);
             }
         });
 
-        ContextFacade::hydrated(function (Context $context) {
+        ContextFacade::hydrated(function (Context $context): void {
             if ($id = $context->getHidden('guardian.fortress')) {
                 // A job queued before its fortress was removed runs with the default.
                 rescue(fn () => Guardian::setCurrentFortress(Guardian::getFortress($id)), report: false);
+            }
+
+            if ($domain = $context->getHidden('guardian.domain')) {
+                Guardian::setCurrentDomain($domain);
             }
         });
     }
 
     /**
      * Only once the schedule is made: resolving it on every request would cost each one for nothing.
+     *
+     * @param  array<string, Fortress>  $fortresses
      */
     protected function schedulePruningConditionally(array $fortresses): void
     {
-        $this->callAfterResolving(Schedule::class, function (Schedule $schedule) use ($fortresses) {
-            if (Pruning::isScheduled() && $this->hasAnythingToPrune($fortresses)) {
-                $schedule->command('guardian:prune')->daily();
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule) use ($fortresses): void {
+            if ($this->schedulesPruning($fortresses)) {
+                // With the scheduler on several servers, only one prunes: it needs a cache store with atomic locks.
+                $schedule->command('guardian:prune')->daily()->onOneServer()->withoutOverlapping();
             }
         });
     }
 
-    protected function hasAnythingToPrune(array $fortresses): bool
+    /**
+     * @param  array<string, Fortress>  $fortresses
+     */
+    protected function schedulesPruning(array $fortresses): bool
     {
-        return collect($fortresses)->some(fn (Fortress $fortress) => $fortress->hasAnythingToPrune());
+        return config('guardian.prune.schedule') !== false
+            && collect($fortresses)->contains(fn (Fortress $fortress): bool => $fortress->getPrunables() !== []);
+    }
+
+    /**
+     * @param  array<string, Fortress>  $fortresses
+     */
+    protected function usesMigrations(array $fortresses): bool
+    {
+        return collect($fortresses)->contains(fn (Fortress $fortress): bool => in_array(true, $fortress->getMigrations(), true));
     }
 
     /**
      * `php artisan about`: what each fortress has, to check the configuration without reading it.
+     *
+     * @param  array<string, Fortress>  $fortresses
      */
     protected function addAboutSection(array $fortresses): void
     {
-        AboutCommand::add('Guardian', function () use ($fortresses) {
+        AboutCommand::add('Guardian', function () use ($fortresses): array {
             $rows = [];
 
             foreach ($fortresses as $fortress) {
-                $where = implode(', ', [...$fortress->getDomains(), '/'.ltrim($fortress->getPath(), '/')]);
+                $location = implode(', ', [...$fortress->getDomains(), '/'.ltrim($fortress->getPath(), '/')]);
 
                 $rows["Fortress {$fortress->getId()}"] = implode(' · ', array_filter([
                     "guard {$fortress->getGuard()}",
                     $fortress->getFramework()->value,
-                    $where,
+                    $location,
                     $fortress->isDefault() ? 'default' : null,
                 ]));
 
@@ -240,69 +280,82 @@ class GuardianServiceProvider extends ServiceProvider
                 }
 
                 $rows["Fortress {$fortress->getId()} features"] = collect($fortress->getFeatures())
-                    ->filter(fn (Feature $feature) => $feature->hasFeature())
-                    ->map(fn (Feature $feature) => Str::of(class_basename($feature))->beforeLast('Feature')->kebab()->toString())
+                    ->filter(fn (Feature $feature): bool => $feature->isEnabled())
+                    ->map(fn (Feature $feature): string => $feature->getPage())
                     ->implode(', ');
 
-                // Recorded either way: without a plugin telling them, a changed password goes unnoticed.
-                $rows["Fortress {$fortress->getId()} security events"] = $fortress->tellsUsers()
-                    ? 'told to the users'
-                    : '<fg=yellow;options=bold>recorded, nothing tells the users</>';
+                // Only a MustVerifyEmail model is asked to verify: required for another one, it goes unnoticed.
+                $modelClass = $fortress->findUserModelClass();
+
+                if ($fortress->isEmailVerificationRequired() && $modelClass !== null && ! is_a($modelClass, MustVerifyEmail::class, true)) {
+                    $rows["Fortress {$fortress->getId()} e-mail verification"] = "<fg=yellow;options=bold>required, but {$modelClass} does not implement MustVerifyEmail</>";
+                }
+
+                // The links of its e-mails are built on the host of the request: a forged one would get their tokens.
+                if ($fortress->getDomains() === [] && $fortress->sendsEmails() && ! $this->trustsHosts()) {
+                    $rows["Fortress {$fortress->getId()} links"] = '<fg=yellow;options=bold>built on any host: give it a domain() or configure trustHosts()</>';
+                }
             }
 
             return [
                 ...$rows,
-                'Migrations' => (config('guardian.migrations') ?? true) ? 'loaded' : 'published',
-                'Pruning' => Pruning::isScheduled() && $this->hasAnythingToPrune($fortresses) ? 'scheduled daily' : 'not scheduled',
+                'Migrations' => match (true) {
+                    ! static::loadsMigrations() => 'not loaded (published)',
+                    ! $this->usesMigrations($fortresses) => 'none in use',
+                    default => 'loaded',
+                },
+                'Pruning' => $this->schedulesPruning($fortresses) ? 'scheduled daily' : 'not scheduled',
             ];
         });
     }
 
     /**
-     * The owner who resets or changes the password, after the account was paused, signs in again at once.
+     * Whether the application checks the host of its requests, with Laravel's middleware or a subclass of it.
      */
-    protected function clearAccountFailuresOnPasswordChangeConditionally(array $fortresses): void
+    protected function trustsHosts(): bool
     {
-        if (collect($fortresses)->some(fn ($fortress) => $fortress->getLoginMaxAttemptsPerAccount() !== false)) {
-            Event::listen(
-                [PasswordReset::class, PasswordChanged::class],
-                fn (PasswordReset|PasswordChanged $event) => $event->user instanceof Model && app(Login::class)->clearAccountFailures($event->user),
-            );
+        /** @var FoundationHttpKernel $kernel */
+        $kernel = $this->app->make(HttpKernel::class);
+
+        return collect($kernel->getGlobalMiddleware())->contains(fn (mixed $middleware): bool => is_a($middleware, TrustHosts::class, true));
+    }
+
+    /**
+     * @param  array<string, Fortress>  $fortresses
+     */
+    protected function clearAccountLoginFailuresOnPasswordChangeConditionally(array $fortresses): void
+    {
+        if (collect($fortresses)->contains(fn (Fortress $fortress): bool => $fortress->getLoginSettings()->maxAttemptsPerAccount !== false)) {
+            Event::listen([PasswordReset::class, PasswordChanged::class], ClearAccountLoginFailures::class);
         }
     }
 
     /**
-     * Once the user is gone for good: a soft-deleted one may still be restored, so it only loses its secrets.
+     * @param  array<string, Fortress>  $fortresses
      */
     protected function forgetDeletedUsersConditionally(array $fortresses): void
     {
-        if (! (config('guardian.forget_deleted_users') ?? true)) {
+        if (config('guardian.forget_deleted_users') === false) {
             return;
         }
 
         $models = collect($fortresses)
-            ->map(function ($fortress) {
-                try {
-                    return $fortress->authModelClass();
-                } catch (UnsupportedAuthGuardException) {
-                    return null;
-                }
-            })
-            ->filter(fn ($model) => is_string($model) && is_a($model, Model::class, true))
+            ->map(fn (Fortress $fortress): ?string => $fortress->findUserModelClass())
+            ->filter(fn (?string $model): bool => $model !== null && is_a($model, Model::class, true))
             ->unique();
 
-        foreach ($models as $model) {
-            // After the commit: Guardian's own connection, and what the plugins keep elsewhere, don't roll back with the user.
-            $forget = fn (string $method) => fn (Model $user) => $user->getConnection()->afterCommit(fn () => app(UserData::class)->{$method}($user));
+        [$forgetAll, $forgetSecrets] = [new ForgetDeletedUser(secretsOnly: false), new ForgetDeletedUser(secretsOnly: true)];
 
-            if (! in_array(SoftDeletes::class, class_uses_recursive($model), true)) {
-                $model::deleted($forget('forget'));
+        foreach ($models as $model) {
+            // The methods of SoftDeletes, looked for by name so the calls are known to exist.
+            if (method_exists($model, 'softDeleted') && method_exists($model, 'forceDeleted')) {
+                $model::softDeleted($forgetSecrets);
+                $model::forceDeleted($forgetAll);
 
                 continue;
             }
 
-            $model::softDeleted($forget('forgetSecrets'));
-            $model::forceDeleted($forget('forget'));
+            $model::deleted($forgetAll);
         }
     }
 }

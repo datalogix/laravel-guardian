@@ -7,15 +7,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Events\Dispatchable;
 
 /**
- * Whoever may hold a way into the account loses it: after a new password, or signing out everywhere,
- * or what a plugin dispatches it for. Listeners end what they keep, in every fortress.
+ * Whoever may hold a way into the account loses it: after a new password is saved (before `PasswordChanged`),
+ * `revokeOtherAccess()` or logging out everywhere (`everywhere`), or what a plugin dispatches it for.
+ * `fortress` is where it happened: listeners end what they keep in every one.
  */
 class RevokingAccess
 {
     use Dispatchable;
 
+    protected int $loggedOutSessionCount = 0;
+
     /**
-     * @param  bool  $everywhere  This browser too: signing out everywhere. Otherwise it keeps its session.
+     * @param  bool  $everywhere  This browser too: logging out everywhere. Otherwise it keeps its session.
      */
     public function __construct(
         public readonly Fortress $fortress,
@@ -23,18 +26,16 @@ class RevokingAccess
         public readonly bool $everywhere = false,
     ) {}
 
-    protected int $sessions = 0;
-
     /**
-     * The sessions a listener signed out, told by `signOutEverywhere()`.
+     * The sessions a listener logged out, returned by `logoutEverywhere()` and ignored otherwise.
      */
-    public function addSessions(int $count): void
+    public function addLoggedOutSessions(int $count): void
     {
-        $this->sessions += $count;
+        $this->loggedOutSessionCount += $count;
     }
 
-    public function sessions(): int
+    public function loggedOutSessionCount(): int
     {
-        return $this->sessions;
+        return $this->loggedOutSessionCount;
     }
 }

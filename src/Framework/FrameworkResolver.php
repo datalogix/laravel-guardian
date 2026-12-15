@@ -4,7 +4,6 @@ namespace Datalogix\Guardian\Framework;
 
 use Datalogix\Guardian\Enums\Framework;
 use Datalogix\Guardian\Exceptions\FrameworkConfigurationException;
-use InvalidArgumentException;
 
 class FrameworkResolver
 {
@@ -13,38 +12,49 @@ class FrameworkResolver
      */
     protected array $adapters = [];
 
+    /**
+     * In place of the adapter of the same front-end, like a subclass of the bundled one.
+     */
     public function register(FrameworkAdapter $adapter): void
     {
         $this->adapters[$adapter->framework()->value] = $adapter;
     }
 
     /**
-     * @return array<string, FrameworkAdapter>
+     * @throws FrameworkConfigurationException When no adapter is registered for the front-end, or, without
+     *                                         `$framework`, when `guardian.framework` is not a front-end.
      */
-    public function adapters(): array
-    {
-        return $this->adapters;
-    }
-
     public function adapter(?Framework $framework = null): FrameworkAdapter
     {
         $framework ??= $this->configuredFramework();
 
         return $this->adapters[$framework->value]
-            ?? throw new InvalidArgumentException("No framework adapter registered for framework [{$framework->value}].");
+            ?? throw FrameworkConfigurationException::noAdapter($framework);
     }
 
-    public function resolveComponent(string $componentName, ?Framework $framework = null): string
+    /**
+     * @template T of FrameworkAdapter
+     *
+     * @param  class-string<T>  $class
+     * @return T
+     */
+    public function adapterOf(Framework $framework, string $class): FrameworkAdapter
     {
-        return $this->adapter($framework)->pageAction($componentName);
+        // The registered one, which an application may have replaced, holds the pages and names added to it.
+        $adapter = $this->adapters[$framework->value] ?? null;
+
+        return $adapter instanceof $class ? $adapter : app($class);
     }
 
-    protected function configuredFramework(): Framework
+    /**
+     * @throws FrameworkConfigurationException When `guardian.framework` is not a front-end.
+     */
+    public function configuredFramework(): Framework
     {
         $config = config('guardian.framework');
 
         $framework = $config instanceof Framework ? $config : (is_string($config) ? Framework::tryFrom($config) : null);
 
-        return $framework ?? throw FrameworkConfigurationException::unknownFramework($config);
+        return $framework ?? throw FrameworkConfigurationException::unknown($config);
     }
 }

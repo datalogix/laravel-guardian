@@ -2,31 +2,47 @@
 
 namespace Datalogix\Guardian\Framework\Livewire\Pages;
 
-use Datalogix\Guardian\Actions\SendEmailVerificationNotification;
-use Datalogix\Guardian\Exceptions\EmailVerificationThrottledException;
+use Datalogix\Guardian\Actions\SendVerificationEmail;
+use Datalogix\Guardian\Exceptions\EmailVerificationException;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Response\Redirector;
-use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Datalogix\Guardian\Support\Routing\Redirector;
+use Illuminate\Database\Eloquent\Model;
 
 class EmailVerificationPrompt extends Page
 {
+    protected function getTitle(): ?string
+    {
+        return __('Verify your email');
+    }
+
+    /**
+     * @return void
+     */
     public function mount()
     {
-        $user = Guardian::user();
-
-        if ($user instanceof MustVerifyEmail && $user->hasVerifiedEmail()) {
+        if (Guardian::hasVerifiedEmail(Guardian::user())) {
             Redirector::redirectIntended();
         }
     }
 
+    /**
+     * @return mixed
+     */
     public function submit()
     {
-        try {
-            $sent = app(SendEmailVerificationNotification::class)(Guardian::user());
-        } catch (EmailVerificationThrottledException $exception) {
-            return app(Guardian::getEmailVerificationPromptFeature()->getResponse(), ['sent' => false, 'retryAfter' => $exception->seconds]);
+        $user = Guardian::user();
+
+        // Verified meanwhile, like in another tab: nothing left to send.
+        if (Guardian::hasVerifiedEmail($user)) {
+            return Redirector::redirectIntended();
         }
 
-        return app(Guardian::getEmailVerificationPromptFeature()->getResponse(), ['sent' => $sent]);
+        try {
+            $wasSent = $user instanceof Model && app(SendVerificationEmail::class)($user);
+        } catch (EmailVerificationException $exception) {
+            return Guardian::getEmailVerificationPromptFeature()->makeResponse(['wasSent' => false, 'retryAfterSeconds' => $exception->seconds]);
+        }
+
+        return Guardian::getEmailVerificationPromptFeature()->makeResponse(['wasSent' => $wasSent]);
     }
 }

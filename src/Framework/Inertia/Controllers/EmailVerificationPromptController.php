@@ -2,11 +2,11 @@
 
 namespace Datalogix\Guardian\Framework\Inertia\Controllers;
 
-use Datalogix\Guardian\Actions\SendEmailVerificationNotification;
-use Datalogix\Guardian\Exceptions\EmailVerificationThrottledException;
+use Datalogix\Guardian\Actions\SendVerificationEmail;
+use Datalogix\Guardian\Exceptions\EmailVerificationException;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Response\Redirector;
-use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Datalogix\Guardian\Support\Routing\Redirector;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
 class EmailVerificationPromptController extends PageController
@@ -16,35 +16,49 @@ class EmailVerificationPromptController extends PageController
         return 'email-verification-prompt';
     }
 
+    /**
+     * @return mixed
+     */
     public function __invoke(Request $request)
     {
-        $user = Guardian::user();
-
-        if ($user instanceof MustVerifyEmail && $user->hasVerifiedEmail()) {
+        if (Guardian::hasVerifiedEmail(Guardian::user())) {
             return Redirector::redirectIntended();
         }
 
         return $this->render($request);
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     protected function props(Request $request): array
     {
         return [
-            'logoutUrl' => Guardian::logoutUrl(),
+            'logoutUrl' => Guardian::getLogoutUrl(),
         ];
     }
 
+    /**
+     * @return mixed
+     */
     public function submit(Request $request)
     {
+        $user = Guardian::user();
+
+        // Verified meanwhile, like in another tab: nothing left to send.
+        if (Guardian::hasVerifiedEmail($user)) {
+            return Redirector::redirectIntended();
+        }
+
         try {
-            $sent = app(SendEmailVerificationNotification::class)(Guardian::user());
-            $parameters = ['sent' => $sent];
-        } catch (EmailVerificationThrottledException $exception) {
-            $parameters = ['sent' => false, 'retryAfter' => $exception->seconds];
+            $wasSent = $user instanceof Model && app(SendVerificationEmail::class)($user);
+            $parameters = ['wasSent' => $wasSent];
+        } catch (EmailVerificationException $exception) {
+            $parameters = ['wasSent' => false, 'retryAfterSeconds' => $exception->seconds];
         }
 
         return $this->respond(
-            app(Guardian::getEmailVerificationPromptFeature()->getResponse(), $parameters),
+            $this->feature()->makeResponse($parameters),
             $request,
         );
     }

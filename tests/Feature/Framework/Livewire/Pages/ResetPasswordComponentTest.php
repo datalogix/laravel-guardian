@@ -3,93 +3,69 @@
 namespace Datalogix\Guardian\Tests\Feature\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Framework\Livewire\Pages\ResetPassword;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\Guardian;
+use Datalogix\Guardian\Tests\Concerns\SkipsWithTallkit;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Livewire\Livewire;
-use PHPUnit\Framework\Attributes\Group;
 
-#[Group('livewire')]
-class ResetPasswordComponentTest extends TestCase
-{
-    public function test_it_renders_and_prefills_token_and_login_from_the_request(): void
-    {
-        $user = $this->createUser();
-        $token = Password::broker()->createToken($user);
+pest()->group('livewire');
 
-        Livewire::test(ResetPassword::class, ['token' => $token, 'login' => $user->email])
-            ->assertOk()
-            ->assertSet('token', $token)
-            ->assertSet('login', $user->email);
-    }
+uses(SkipsWithTallkit::class);
 
-    public function test_submit_resets_the_password_with_a_valid_token(): void
-    {
-        $user = $this->createUser(['password' => Hash::make('old-password')]);
-        $token = Password::broker()->createToken($user);
+test('the link of the email fills in the token and the identifier', function () {
+    Livewire::withQueryParams(['token' => 'a-token', 'identifier' => 'jane@example.com'])
+        ->test(ResetPassword::class)
+        ->assertSet('token', 'a-token')
+        ->assertSet('identifier', 'jane@example.com');
+});
 
-        Livewire::test(ResetPassword::class, ['token' => $token, 'login' => $user->email])
-            ->set('password', 'NewPassword123!')
-            ->set('password_confirmation', 'NewPassword123!')
-            ->call('submit');
+test('submit resets the password with a valid token', function () {
+    $this->skipWithTallkit();
 
-        $this->assertTrue(Hash::check('NewPassword123!', $user->fresh()->password));
-    }
+    $user = $this->createUser(['password' => Hash::make('old-password')]);
+    $token = Password::broker()->createToken($user);
 
-    public function test_submit_fails_for_an_invalid_token(): void
-    {
-        $user = $this->createUser();
+    Livewire::test(ResetPassword::class, ['token' => $token, 'identifier' => $user->email])
+        ->set('password', 'NewPassword123!')
+        ->set('password_confirmation', 'NewPassword123!')
+        ->call('submit')
+        ->assertRedirect(Guardian::getLoginUrl());
 
-        Livewire::test(ResetPassword::class, ['token' => 'invalid', 'login' => $user->email])
-            ->set('password', 'NewPassword123!')
-            ->set('password_confirmation', 'NewPassword123!')
-            ->call('submit')
-            ->assertHasErrors('login');
-    }
+    expect(Hash::check('NewPassword123!', $user->fresh()->password))->toBeTrue();
+    expect(session('status'))->toBe(__(Password::PASSWORD_RESET));
+    expect(session('status_type'))->toBe('success');
+});
 
-    /**
-     * The messages notified, through the alerts of tallkit: a flash would not outlive the request of the test.
-     */
-    protected function recordAlerts(): object
-    {
-        return $this->app->instance('tallkit', new class
-        {
-            public array $alerts = [];
+test('submit fails for an invalid token', function () {
+    $user = $this->createUser();
 
-            public function alert($message, $type = null): void
-            {
-                $this->alerts[] = [$message, $type];
-            }
-        });
-    }
+    Livewire::test(ResetPassword::class, ['token' => 'invalid', 'identifier' => $user->email])
+        ->set('password', 'NewPassword123!')
+        ->set('password_confirmation', 'NewPassword123!')
+        ->call('submit')
+        ->assertHasErrors('identifier');
+});
 
-    public function test_a_link_without_its_token_tells_so_without_a_field_to_show_it(): void
-    {
-        $tallkit = $this->recordAlerts();
-        $user = $this->createUser(['password' => Hash::make('old-password')]);
+test('a link without its token tells so on the form', function () {
+    $user = $this->createUser(['password' => Hash::make('old-password')]);
 
-        Livewire::test(ResetPassword::class, ['token' => '', 'login' => $user->email])
-            ->set('password', 'NewPassword123!')
-            ->set('password_confirmation', 'NewPassword123!')
-            ->call('submit')
-            ->assertHasNoErrors()
-            ->assertSet('password', '');
+    Livewire::test(ResetPassword::class, ['token' => '', 'identifier' => $user->email])
+        ->set('password', 'NewPassword123!')
+        ->set('password_confirmation', 'NewPassword123!')
+        ->call('submit')
+        ->assertHasErrors('token')
+        ->assertSet('password', '');
 
-        $this->assertSame([[__('validation.required', ['attribute' => 'token']), 'danger']], $tallkit->alerts);
-        $this->assertTrue(Hash::check('old-password', $user->fresh()->password));
-    }
+    expect(Hash::check('old-password', $user->fresh()->password))->toBeTrue();
+});
 
-    public function test_the_errors_of_the_fields_stay_under_them(): void
-    {
-        $tallkit = $this->recordAlerts();
-        $user = $this->createUser();
+test('a password not confirmed is told under the password', function () {
+    $user = $this->createUser();
 
-        Livewire::test(ResetPassword::class, ['token' => 'token', 'login' => $user->email])
-            ->set('password', 'NewPassword123!')
-            ->set('password_confirmation', 'Another123!')
-            ->call('submit')
-            ->assertHasErrors('password');
-
-        $this->assertSame([], $tallkit->alerts);
-    }
-}
+    Livewire::test(ResetPassword::class, ['token' => 'token', 'identifier' => $user->email])
+        ->set('password', 'NewPassword123!')
+        ->set('password_confirmation', 'Another123!')
+        ->call('submit')
+        ->assertHasErrors('password');
+});

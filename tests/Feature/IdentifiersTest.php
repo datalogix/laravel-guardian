@@ -2,53 +2,45 @@
 
 namespace Datalogix\Guardian\Tests\Feature;
 
-use Datalogix\Guardian\Enums\IdentifierKey;
+use Datalogix\Guardian\Contracts\IdentifierType;
+use Datalogix\Guardian\Enums\Identifier;
+use Datalogix\Guardian\Exceptions\EnumRegistrationConfigurationException;
+use Datalogix\Guardian\Exceptions\IdentifierConfigurationException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\Identifiers;
-use Datalogix\Guardian\Tests\Fixtures\DuplicateEmailIdentifier;
-use Datalogix\Guardian\Tests\Fixtures\RegistrationIdentifier;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
-use InvalidArgumentException;
-use ValueError;
+use Datalogix\Guardian\Support\Registries\Identifiers;
+use Datalogix\Guardian\Testing\Fixtures\Enums\CpfIdentifier;
+use Datalogix\Guardian\Tests\Fixtures\Enums\IntBackedIdentifier;
+use Datalogix\Guardian\Tests\Fixtures\Enums\RawEmailIdentifier;
 
-class IdentifiersTest extends TestCase
-{
-    public function test_the_core_identifiers_are_registered(): void
-    {
-        $this->assertSame(IdentifierKey::cases(), app(Identifiers::class)->all());
-        $this->assertSame(IdentifierKey::Username, Fortress::make()->identifierKey('username')->getIdentifierKey());
-    }
+test('the core identifiers are registered', function () {
+    expect(app(Identifiers::class)->all())->toBe(Identifier::cases());
+    expect(Fortress::make()->identifierType('username')->getIdentifierType())->toBe(Identifier::Username);
+});
 
-    public function test_an_identifier_of_a_plugin_is_found_by_its_value(): void
-    {
-        Guardian::registerIdentifiers(RegistrationIdentifier::class);
+test('an identifier of a plugin is found by its value', function () {
+    Guardian::registerIdentifiers(CpfIdentifier::class);
 
-        $this->assertSame(RegistrationIdentifier::Registration, Fortress::make()->identifierKey('registration')->getIdentifierKey());
-        $this->assertSame(RegistrationIdentifier::Registration, Fortress::make()->identifierKey(RegistrationIdentifier::Registration)->getIdentifierKey());
-    }
+    expect(Fortress::make()->identifierType('cpf')->getIdentifierType())->toBe(CpfIdentifier::Cpf);
+    expect(Fortress::make()->identifierType(CpfIdentifier::Cpf)->getIdentifierType())->toBe(CpfIdentifier::Cpf);
+});
 
-    public function test_an_unknown_value_is_a_mistake(): void
-    {
-        $this->expectException(ValueError::class);
-        $this->expectExceptionMessage('Guardian::registerIdentifiers()');
+test('an unknown value is a mistake', function () {
+    expect(fn (): Fortress => Fortress::make()->identifierType('cpf'))
+        ->toThrow(IdentifierConfigurationException::class, 'No identifier registered has the value [cpf] (registered: email, login, username): register its enum with `Guardian::registerIdentifiers()`, or give the case of the enum.');
+});
 
-        Fortress::make()->identifierKey('registration');
-    }
+test('only enums of identifiers are registered', function () {
+    expect(fn () => Guardian::registerIdentifiers(\stdClass::class))
+        ->toThrow(EnumRegistrationConfigurationException::class, EnumRegistrationConfigurationException::notAnEnumOf(\stdClass::class, IdentifierType::class)->getMessage());
+});
 
-    public function test_only_enums_of_identifiers_are_registered(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('must be an enum implementing');
+test('an enum not backed by strings is refused', function () {
+    expect(fn () => Guardian::registerIdentifiers(IntBackedIdentifier::class))
+        ->toThrow(EnumRegistrationConfigurationException::class, EnumRegistrationConfigurationException::notStringBacked(IntBackedIdentifier::class)->getMessage());
+});
 
-        Guardian::registerIdentifiers(\stdClass::class);
-    }
-
-    public function test_a_value_already_used_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('already used by');
-
-        app(Identifiers::class)->add(RegistrationIdentifier::class)->add(DuplicateEmailIdentifier::class);
-    }
-}
+test('a value already used is refused', function () {
+    expect(fn () => Guardian::registerIdentifiers(CpfIdentifier::class, RawEmailIdentifier::class))
+        ->toThrow(EnumRegistrationConfigurationException::class, EnumRegistrationConfigurationException::valueInUse('email', RawEmailIdentifier::class, Identifier::class)->getMessage());
+});

@@ -1,0 +1,17 @@
+<?php
+
+namespace {{ namespace }};
+
+{{ middleware import }}use Datalogix\Guardian\Fortress;
+use Datalogix\Guardian\Guardian;
+use Illuminate\Support\ServiceProvider;
+
+class GuardianServiceProvider extends ServiceProvider
+{
+    public function boot(): void
+    {
+        Guardian::registerFortress(
+            Fortress::make()->{{ preset }}()->default(){{ front-end }}
+        );
+    }
+}

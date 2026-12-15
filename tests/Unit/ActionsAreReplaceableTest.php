@@ -2,84 +2,145 @@
 
 namespace Datalogix\Guardian\Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionClass;
 
+// An application, or a plugin, replaces an action by binding a subclass in the container:
+// Guardian must never make one itself, nor keep anything of it out of reach of a subclass.
+
 /**
- * An application, or a plugin, replaces an action by binding a subclass in the container:
- * Guardian must never make one itself, nor keep anything of it out of reach of a subclass.
+ * @return array<string, class-string>
  */
-class ActionsAreReplaceableTest extends TestCase
+function actions(): array
 {
-    /**
-     * @return array<string, class-string>
-     */
-    protected function actions(): array
-    {
-        $actions = [];
+    $actions = [];
 
-        foreach (glob(__DIR__.'/../../src/Actions/*.php') as $file) {
-            $name = basename($file, '.php');
-            $actions[$name] = 'Datalogix\\Guardian\\Actions\\'.$name;
-        }
-
-        return $actions;
+    foreach (glob(__DIR__.'/../../src/Actions/*.php') as $file) {
+        $name = basename($file, '.php');
+        $actions[$name] = 'Datalogix\\Guardian\\Actions\\'.$name;
     }
 
-    public function test_no_action_is_made_or_called_without_the_container(): void
-    {
-        $actions = $this->actions();
-        $offenders = [];
+    return $actions;
+}
 
-        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__.'/../../src')) as $file) {
-            if (! str_ends_with($file->getFilename(), '.php')) {
+/**
+ * @return array<int, string>
+ */
+function offendersIn(string $code, string $directory): array
+{
+    $offenders = [];
+    $names = [];
+
+    foreach (array_keys(actions()) as $name) {
+        // Another class of the same name, such as Laravel's ResetPassword notification.
+        if (preg_match('/^use (?!Datalogix\\\\Guardian\\\\Actions\\\\)[\\w\\\\]+\\\\'.$name.';/m', $code)) {
+            continue;
+        }
+
+        // A class of the same name in the namespace of the file, such as `Framework\Livewire\Pages\Login`.
+        if (is_file($directory.'/'.$name.'.php') && realpath($directory) !== realpath(__DIR__.'/../../src/Actions')) {
+            continue;
+        }
+
+        $names[] = $name;
+    }
+
+    // An action imported under another name, such as `Login as LoginAction` next to the Login page.
+    preg_match_all('/^use Datalogix\\\\Guardian\\\\Actions\\\\\w+ as (\w+);/m', $code, $aliases);
+
+    foreach ([...$names, ...$aliases[1]] as $name) {
+        // `Login::rules()` would skip a subclass bound in its place: `$action::rules()` does not.
+        if (preg_match('/(new\s+(\\\\?[\w\\\\]*\\\\)?'.$name.'\b|[^\w\\\\$>]'.$name.'::(?!class\b)\w+)/', $code, $match)) {
+            $offenders[] = trim($match[0]);
+        }
+    }
+
+    return $offenders;
+}
+
+test('no action is made or called without the container', function () {
+    $offenders = [];
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__.'/../../src')) as $file) {
+        if (str_ends_with($file->getFilename(), '.php')) {
+            foreach (offendersIn(file_get_contents($file->getPathname()), $file->getPath()) as $offender) {
+                $offenders[] = $file->getFilename().': '.$offender;
+            }
+        }
+    }
+
+    expect($offenders)->toBe([]);
+});
+
+test('an action imported under another name is found', function () {
+    $code = <<<'PHP'
+        <?php
+
+        namespace Datalogix\Guardian\Framework\Livewire\Pages;
+
+        use Datalogix\Guardian\Actions\Login as LoginAction;
+
+        $rules = LoginAction::rules();
+        PHP;
+
+    expect(offendersIn($code, __DIR__.'/../../src/Framework/Livewire/Pages'))->toBe(['LoginAction::rules']);
+});
+
+test('an action made without the container is found', function () {
+    $code = <<<'PHP'
+        <?php
+
+        namespace Datalogix\Guardian\Http\Controllers;
+
+        use Datalogix\Guardian\Actions\Logout;
+
+        (new Logout)->handle();
+        PHP;
+
+    expect(offendersIn($code, __DIR__.'/../../src/Http/Controllers'))->toBe(['new Logout']);
+});
+
+test('every action can be extended', function () {
+    $offenders = [];
+
+    foreach (actions() as $class) {
+        $reflection = new ReflectionClass($class);
+
+        if ($reflection->isFinal()) {
+            $offenders[] = "{$class} is final";
+        }
+
+        foreach ($reflection->getMethods() as $method) {
+            if ($method->getDeclaringClass()->getName() !== $class) {
                 continue;
             }
 
-            $code = file_get_contents($file->getPathname());
-
-            foreach (array_keys($actions) as $name) {
-                // Another class of the same name, such as Laravel's ResetPassword notification.
-                if (preg_match('/^use (?!Datalogix\\\\Guardian\\\\Actions\\\\)[\\w\\\\]+\\\\'.$name.';/m', $code)) {
-                    continue;
-                }
-
-                // `Login::rules()` would skip a subclass bound in its place: `$action::rules()` does not.
-                if (preg_match('/(new\s+(\\\\?[\w\\\\]*\\\\)?'.$name.'\s*\(|[^\w\\\\$>]'.$name.'::(?!class\b)\w+)/', $code, $match)) {
-                    $offenders[] = $file->getFilename().': '.trim($match[0]);
-                }
+            if ($method->isPrivate()) {
+                $offenders[] = "{$class}::{$method->getName()}() is private";
+            } elseif ($method->isFinal()) {
+                $offenders[] = "{$class}::{$method->getName()}() is final";
             }
         }
 
-        $this->assertSame([], $offenders);
-    }
-
-    public function test_every_action_can_be_extended(): void
-    {
-        $offenders = [];
-
-        foreach ($this->actions() as $class) {
-            $reflection = new ReflectionClass($class);
-
-            if ($reflection->isFinal()) {
-                $offenders[] = "{$class} is final";
+        foreach ($reflection->getReflectionConstants() as $constant) {
+            if ($constant->getDeclaringClass()->getName() !== $class) {
+                continue;
             }
 
-            foreach ($reflection->getMethods() as $method) {
-                if ($method->isPrivate() && $method->getDeclaringClass()->getName() === $class) {
-                    $offenders[] = "{$class}::{$method->getName()}() is private";
-                }
-            }
-
-            foreach ($reflection->getProperties() as $property) {
-                if ($property->isPrivate() && $property->getDeclaringClass()->getName() === $class) {
-                    $offenders[] = "{$class}::\${$property->getName()} is private";
-                }
+            if ($constant->isPrivate()) {
+                $offenders[] = "{$class}::{$constant->getName()} is private";
+            } elseif ($constant->isFinal()) {
+                $offenders[] = "{$class}::{$constant->getName()} is final";
             }
         }
 
-        $this->assertSame([], $offenders);
+        foreach ($reflection->getProperties() as $property) {
+            if ($property->isPrivate() && $property->getDeclaringClass()->getName() === $class) {
+                $offenders[] = "{$class}::\${$property->getName()} is private";
+            }
+        }
     }
-}
+
+    expect($offenders)->toBe([]);
+});

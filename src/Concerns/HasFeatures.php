@@ -2,9 +2,16 @@
 
 namespace Datalogix\Guardian\Concerns;
 
-use Datalogix\Guardian\Exceptions\FeatureException;
-use Datalogix\Guardian\Features;
+use Datalogix\Guardian\Exceptions\FeatureConfigurationException;
+use Datalogix\Guardian\Features\ConfirmPasswordFeature;
+use Datalogix\Guardian\Features\EmailVerificationPromptFeature;
 use Datalogix\Guardian\Features\Feature;
+use Datalogix\Guardian\Features\ForgotPasswordFeature;
+use Datalogix\Guardian\Features\LoginFeature;
+use Datalogix\Guardian\Features\LogoutFeature;
+use Datalogix\Guardian\Features\RegisterFeature;
+use Datalogix\Guardian\Features\ResetPasswordFeature;
+use Datalogix\Guardian\Features\VerifyEmailFeature;
 
 trait HasFeatures
 {
@@ -21,34 +28,54 @@ trait HasFeatures
     protected array $featureReplacements = [];
 
     /**
-     * In the order of their routes: of two with the same path, the first registered wins.
+     * In the order their routes are registered and `getFeatures()` lists them. Order never settles a clash: two with
+     * the same path throw on registering.
      *
      * @return array<int, class-string<Feature>>
      */
     protected function coreFeatures(): array
     {
         return [
-            Features\LoginFeature::class,
-            Features\LogoutFeature::class,
-            Features\ForgotPasswordFeature::class,
-            Features\ResetPasswordFeature::class,
-            Features\SignUpFeature::class,
-            Features\EmailVerificationPromptFeature::class,
-            Features\EmailVerificationVerifyFeature::class,
-            Features\PasswordConfirmationFeature::class,
-            Features\PasswordUpdateFeature::class,
+            LoginFeature::class,
+            LogoutFeature::class,
+            ForgotPasswordFeature::class,
+            ResetPasswordFeature::class,
+            RegisterFeature::class,
+            EmailVerificationPromptFeature::class,
+            VerifyEmailFeature::class,
+            ConfirmPasswordFeature::class,
         ];
     }
 
     /**
-     * A class is made for this fortress, with its replacement if there is one.
+     * A class is made for this fortress, with its replacement if there is one. It stays off until `configure()` turns
+     * it on; a subclass of a core feature goes through `replaceFeature()`.
+     *
+     * @throws FeatureConfigurationException When it isn't a feature, is added twice, extends a core one or isn't of its replacement.
      */
     public function feature(Feature|string $feature): static
     {
         $class = is_string($feature) ? $feature : $feature::class;
 
+        if (! is_a($class, Feature::class, true)) {
+            throw FeatureConfigurationException::notAFeature($this->idForMessages(), $class);
+        }
+
         if (isset($this->features[$class]) || in_array($class, $this->coreFeatures(), true)) {
-            throw FeatureException::duplicate($class);
+            throw FeatureConfigurationException::duplicate($this->idForMessages(), $class);
+        }
+
+        foreach ($this->coreFeatures() as $core) {
+            if (is_a($class, $core, true)) {
+                throw FeatureConfigurationException::extendsCore($this->idForMessages(), $class, $core);
+            }
+        }
+
+        $replacement = $this->featureReplacements[$class] ?? null;
+
+        // A class becomes the replacement in makeFeature(), but an instance cannot be swapped.
+        if ($replacement !== null && $feature instanceof Feature && ! $feature instanceof $replacement) {
+            throw FeatureConfigurationException::replacedBeforeAdded($this->idForMessages(), $class, $replacement);
         }
 
         $this->features[$class] = is_string($feature) ? $this->makeFeature($feature) : $feature;
@@ -58,6 +85,8 @@ trait HasFeatures
 
     /**
      * @param  array<int, Feature|class-string<Feature>>  $features
+     *
+     * @throws FeatureConfigurationException When `feature()` refuses one of them.
      */
     public function features(array $features): static
     {
@@ -73,30 +102,34 @@ trait HasFeatures
      *
      * @param  class-string<Feature>  $feature
      * @param  class-string<Feature>  $replacement
+     *
+     * @throws FeatureConfigurationException When `$replacement` does not extend `$feature`.
      */
     public function replaceFeature(string $feature, string $replacement): static
     {
         if (! is_a($replacement, $feature, true)) {
-            throw FeatureException::notASubclass($feature, $replacement);
-        }
-
-        // Made already, it may have been configured: replacing it would lose what was set.
-        if (isset($this->features[$feature])) {
-            throw FeatureException::alreadyInUse($this->getId(), $feature);
+            throw FeatureConfigurationException::notASubclass($this->idForMessages(), $feature, $replacement);
         }
 
         $this->featureReplacements[$feature] = $replacement;
+
+        // Made already, by a preset or a method configuring it: the replacement keeps what was set.
+        if (isset($this->features[$feature])) {
+            $this->features[$feature] = $this->features[$feature]->copyConfigurationTo($this->makeFeature($feature));
+        }
 
         return $this;
     }
 
     /**
-     * By the class it was added as, or one it extends.
+     * By the class it was added as, one it extends, or the class replacing it.
      *
      * @template T of Feature
      *
      * @param  class-string<T>  $feature
      * @return T
+     *
+     * @throws FeatureConfigurationException When the fortress has no such feature.
      */
     public function getFeature(string $feature): Feature
     {
@@ -114,11 +147,18 @@ trait HasFeatures
             }
         }
 
-        throw FeatureException::notRegistered($this->getId(), $feature);
+        // A replacement asked for by its own class, before the feature it replaces was made.
+        foreach ($this->featureReplacements as $replaced => $replacement) {
+            if (is_a($replacement, $feature, true) && in_array($replaced, $this->coreFeatures(), true)) {
+                return $this->getFeature($replaced);
+            }
+        }
+
+        throw FeatureConfigurationException::unknown($this->idForMessages(), $feature);
     }
 
     /**
-     * The core ones first, then those added, in order. Disabled ones too: `hasFeature()` tells them apart.
+     * The core ones first, then those added, in order. Disabled ones too: `isEnabled()` tells them apart.
      *
      * @return array<int, Feature>
      */
@@ -127,6 +167,20 @@ trait HasFeatures
         $core = array_map(fn (string $feature) => $this->getFeature($feature), $this->coreFeatures());
 
         return [...$core, ...array_values(array_diff_key($this->features, array_flip($this->coreFeatures())))];
+    }
+
+    /**
+     * The one showing `$page`, like `login`, enabled or not.
+     */
+    public function findFeatureByPage(string $page): ?Feature
+    {
+        foreach ($this->getFeatures() as $feature) {
+            if ($feature->getPage() === $page) {
+                return $feature;
+            }
+        }
+
+        return null;
     }
 
     /**

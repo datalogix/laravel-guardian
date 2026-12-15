@@ -4,6 +4,9 @@ namespace Datalogix\Guardian\Contracts;
 
 use Datalogix\Guardian\Fortress;
 
+/**
+ * An instance belongs to one fortress: give each fortress its own.
+ */
 interface Plugin
 {
     /**
@@ -18,12 +21,9 @@ interface Plugin
     public function register(Fortress $fortress): void;
 
     /**
-     * Whenever the fortress boots: on each request it serves, before the callbacks of `bootUsing()`.
-     */
-    public function boot(Fortress $fortress): void;
-
-    /**
-     * Once every fortress is registered: throws on a configuration that cannot work.
+     * Once every fortress is registered, only to throw on a configuration that cannot work: it is skipped on the web
+     * in production (without `app.debug`) or with cached routes, and on the commands clearing caches or publishing
+     * files, so it sets nothing up.
      */
     public function validate(Fortress $fortress): void;
 }

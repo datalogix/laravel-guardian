@@ -6,64 +6,87 @@ use Closure;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Livewire\Pages\ConfirmPassword;
 use Datalogix\Guardian\Framework\Livewire\Pages\Login;
+use Datalogix\Guardian\Framework\Livewire\Pages\Register;
 use Datalogix\Guardian\Framework\Livewire\Pages\ResetPassword;
-use Datalogix\Guardian\Framework\Livewire\Pages\SignUp;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Livewire\Livewire;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 
-/**
- * Livewire sends public properties back to the browser: a secret must not outlive the action.
- */
-#[Group('livewire')]
-class SecretsInSnapshotTest extends TestCase
-{
-    protected const SECRET = 'MySecretPassw0rd!';
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    protected function fortresses(): array
-    {
-        // With terms, so a sign-up without accepting them fails.
-        return [Fortress::make()->product()->default()->signUp(termsUrl: 'https://example.com/terms')];
+// Livewire sends public properties back to the browser: a secret must not outlive the action.
+
+pest()->group('livewire');
+
+const SECRET = 'MySecretPassw0rd!';
+
+defineEnvironment(function () {
+    // With a field to accept, so a registration without accepting it fails.
+    $this->withFortresses(fn (): array => [Fortress::make()->product()->default()->registrationField('newsletter', ['accepted'])]);
+});
+
+test('a failed attempt does not send the secret back to the browser', function (string $page, array $fields, array $mount = [], ?Closure $arrange = null) {
+    // Called on the test case, so it reaches its protected helpers.
+    $arrange?->call($this);
+
+    $component = Livewire::test($page, $mount);
+
+    foreach ($fields as $field => $value) {
+        $component->set($field, $value);
     }
 
-    public static function failedAttempts(): array
-    {
-        return [
-            'signing in' => [Login::class, fn () => null, [
-                'login' => 'someone@example.com',
-                'password' => self::SECRET,
-            ], 'submit'],
-            'signing up' => [SignUp::class, fn () => null, [
-                'name' => 'New User',
-                'login' => 'new@example.com',
-                'password' => self::SECRET,
-                'password_confirmation' => self::SECRET,
-                'terms' => false,
-            ], 'submit'],
-            'resetting the password' => [ResetPassword::class, fn () => null, [
-                'password' => self::SECRET,
-                'password_confirmation' => self::SECRET,
-            ], 'submit', ['token' => 'not-a-valid-token', 'login' => 'someone@example.com']],
-            'confirming the password' => [ConfirmPassword::class, function (self $test) {
-                $test->actingAs($test->createUser());
-            }, ['password' => self::SECRET], 'submit'],
-        ];
+    $component->call('submit')->assertHasErrors();
+
+    expect(json_encode($component->snapshot))->not->toContain(SECRET);
+})->with([
+    'logging in' => [Login::class, [
+        'identifier' => 'someone@example.com',
+        'password' => SECRET,
+    ]],
+    'registering' => [Register::class, [
+        'name' => 'New User',
+        'identifier' => 'new@example.com',
+        'password' => SECRET,
+        'password_confirmation' => SECRET,
+        'fields' => ['newsletter' => false],
+    ]],
+    'resetting the password' => [ResetPassword::class, [
+        'password' => SECRET,
+        'password_confirmation' => SECRET,
+    ], ['token' => 'not-a-valid-token', 'identifier' => 'someone@example.com']],
+    'confirming the password' => [ConfirmPassword::class, ['password' => SECRET], [], function (): void {
+        $this->actingAs($this->createUser());
+    }],
+]);
+
+test('a successful attempt does not send the secret back to the browser either', function (string $page, array $fields, ?Closure $mount = null, ?Closure $arrange = null) {
+    $arrange?->call($this);
+
+    $component = Livewire::test($page, $mount?->call($this) ?? []);
+
+    foreach ($fields as $field => $value) {
+        $component->set($field, $value);
     }
 
-    #[DataProvider('failedAttempts')]
-    public function test_a_failed_attempt_does_not_send_the_secret_back_to_the_browser(string $page, Closure $arrange, array $fields, string $action, array $mount = []): void
-    {
-        $arrange($this);
+    $component->call('submit')->assertHasNoErrors();
 
-        $component = Livewire::test($page, $mount);
+    expect(json_encode($component->snapshot))->not->toContain(SECRET);
+})->with([
+    'logging in' => [Login::class, [
+        'identifier' => 'someone@example.com',
+        'password' => SECRET,
+    ], null, function (): void {
+        $this->createUser(['email' => 'someone@example.com', 'password' => Hash::make(SECRET)]);
+    }],
+    'resetting the password' => [ResetPassword::class, [
+        'password' => SECRET,
+        'password_confirmation' => SECRET,
+    ], function (): array {
+        $user = $this->createUser();
 
-        foreach ($fields as $field => $value) {
-            $component->set($field, $value);
-        }
-
-        $component->call($action)->assertHasErrors();
-
-        $this->assertStringNotContainsString(self::SECRET, json_encode($component->snapshot));
-    }
-}
+        return ['token' => Password::broker()->createToken($user), 'identifier' => $user->email];
+    }],
+    'confirming the password' => [ConfirmPassword::class, ['password' => SECRET], null, function (): void {
+        $this->actingAs($this->createUser(['password' => Hash::make(SECRET)]));
+    }],
+]);

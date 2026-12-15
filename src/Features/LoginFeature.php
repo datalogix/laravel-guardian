@@ -7,11 +7,6 @@ use Datalogix\Guardian\Http\Responses\LoginResponse;
 
 class LoginFeature extends Feature
 {
-    protected function defaultRouteAction()
-    {
-        return $this->resolveComponent('login');
-    }
-
     protected function defaultRouteSlug(): string
     {
         return 'login';
@@ -32,7 +27,7 @@ class LoginFeature extends Feature
         return 5;
     }
 
-    protected function pageName(): string
+    protected function page(): string
     {
         return 'login';
     }

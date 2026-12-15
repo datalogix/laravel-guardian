@@ -8,9 +8,9 @@ use Illuminate\Http\Request;
 
 class SetUpFortress
 {
-    public function handle(Request $request, Closure $next, string $fortress): mixed
+    public function handle(Request $request, Closure $next, string $fortressId): mixed
     {
-        $fortress = Guardian::getFortress($fortress);
+        $fortress = Guardian::getFortress($fortressId);
 
         Guardian::setCurrentFortress($fortress);
 

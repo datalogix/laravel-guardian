@@ -6,145 +6,139 @@ use Datalogix\Guardian\Enums\Framework;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\FrameworkResolver;
 use Datalogix\Guardian\Framework\Livewire\Pages\Login;
+use Datalogix\Guardian\Framework\Livewire\Pages\Register;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Tests\Fixtures\Plugins\PingPlugin;
-use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\Tests\Fixtures\Pages\AcmeLogin;
+use Datalogix\Guardian\Tests\Fixtures\Pages\UntypedLogin;
+use Livewire\Livewire;
 
-class UiExtensionPointsTest extends TestCase
-{
-    protected function fortresses(): array
-    {
-        return [
-            Fortress::make()->basic()
-                ->slot('login.before', livewire: 'guardian-tests::slots.terms')
-                ->slot('login.after', livewire: fn () => '<p>slot closure: help</p>'),
-        ];
-    }
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    protected function withSignedInPages(): array
-    {
-        return [
-            Fortress::make()->product()->default()->passwordUpdate()
-                ->plugin(PingPlugin::make())
-                ->signedInPage('ping', 'Ping', order: 5)
-                ->signedInPage('missing', 'Missing'),
-        ];
-    }
+defineEnvironment(function ($app) {
+    $app['view']->addNamespace('guardian-tests', dirname(__DIR__).'/Fixtures/views');
 
-    public function test_slots_are_rendered_around_the_page(): void
-    {
-        $this->get('/login')->assertOk()->assertSeeInOrder([
-            'slot view: terms',
-            'guardian test page: login',
-            'slot closure: help',
-        ], escape: false);
-    }
+    $this->withFortresses(fn (): array => [
+        Fortress::make()->basic()
+            ->slot('login.before', 'terms', livewire: 'guardian-tests::slots.terms')
+            ->slot('login.after', 'help', livewire: fn (): string => '<p>slot closure: help</p>'),
+    ]);
+});
 
-    public function test_the_top_slot_comes_first(): void
-    {
-        Guardian::getDefaultFortress()->slot('*.top', livewire: fn (string $page) => "<p>slot top: {$page}</p>");
+test('slots are rendered around the page', function () {
+    $this->get('/login')->assertOk()->assertSeeInOrder([
+        'slot view: terms',
+        'guardian test page: login',
+        'slot closure: help',
+    ], escape: false);
+})->group('livewire');
 
-        $this->get('/login')->assertOk()->assertSeeInOrder([
-            'slot top: login',
-            'slot view: terms',
-            'guardian test page: login',
-        ], escape: false);
-    }
+test('the top slot comes first', function () {
+    Guardian::getDefaultFortress()->slot('*.top', 'top', livewire: fn (string $page): string => "<p>slot top: {$page}</p>");
 
-    public function test_a_page_without_slots_renders_as_before(): void
-    {
-        $this->get('/forgot-password')->assertOk()->assertDontSee('slot ');
-    }
+    $this->get('/login')->assertOk()->assertSeeInOrder([
+        'slot top: login',
+        'slot view: terms',
+        'guardian test page: login',
+    ], escape: false);
+})->group('livewire');
 
-    public function test_page_props_reach_the_livewire_view_and_win_over_its_own_data(): void
-    {
-        Guardian::getDefaultFortress()->pageProps('confirm-password', fn () => [
-            'note' => 'https://acme.test/confirm',
-        ]);
-        $this->actingAs($this->createUser());
+test('the slots of one page stay off the others', function () {
+    $this->get('/forgot-password')->assertOk()->assertDontSee('slot ');
+})->group('livewire');
 
-        $this->get(Guardian::getPasswordConfirmationFeature()->getUrl())->assertOk()->assertSee('https://acme.test/confirm');
-    }
+test('page props reach the livewire view', function () {
+    Guardian::getDefaultFortress()->pageProps('confirm-password', 'acme', fn (): array => [
+        'note' => 'https://acme.test/confirm',
+    ]);
+    $this->actingAs($this->createUser());
 
-    public function test_page_props_get_the_fortress_and_merge_in_order(): void
-    {
-        $fortress = Fortress::make()->id('app')
-            ->pageProps('ping', fn (Fortress $fortress) => ['fortress' => $fortress->getId(), 'a' => 1])
-            ->pageProps('ping', fn () => ['a' => 2, 'b' => 3]);
+    $this->get(Guardian::getConfirmPasswordFeature()->getUrl())->assertOk()->assertSee('https://acme.test/confirm');
+})->group('livewire');
 
-        $this->assertSame(['fortress' => 'app', 'a' => 2, 'b' => 3], $fortress->getPageProps('ping'));
-        $this->assertSame([], $fortress->getPageProps('nothing'));
-    }
+test('page props win over the data of the page', function () {
+    Guardian::getDefaultFortress()->pageProps('register', 'acme', fn (): array => ['asksEmail' => 'overridden']);
 
-    public function test_page_props_of_every_page_come_first_and_get_the_page(): void
-    {
-        $fortress = Fortress::make()
-            ->pageProps('ping', fn () => ['a' => 2])
-            ->pageProps('*', fn (Fortress $fortress, string $page) => ['page' => $page, 'a' => 1]);
+    Livewire::test(Register::class)->assertViewHas('asksEmail', 'overridden');
+})->group('livewire');
 
-        $this->assertSame(['page' => 'ping', 'a' => 2], $fortress->getPageProps('ping'));
-        $this->assertSame(['page' => 'login', 'a' => 1], $fortress->getPageProps('login'));
-    }
+test('page props get the fortress and merge in order', function () {
+    $fortress = Fortress::make()->id('app')
+        ->pageProps('ping', 'first', fn (string $page, Fortress $fortress): array => ['fortress' => $fortress->getId(), 'a' => 1])
+        ->pageProps('ping', 'second', fn (): array => ['a' => 2, 'b' => 3]);
 
-    public function test_a_slot_of_every_page_goes_with_those_of_each_page(): void
-    {
-        $fortress = Fortress::make()
-            ->slot('login.top', livewire: 'login-top', inertia: 'LoginTop')
-            ->slot('*.top', livewire: fn (string $page) => "<p>{$page}</p>", inertia: 'EveryTop');
+    expect($fortress->getPageProps('ping'))->toBe(['fortress' => 'app', 'a' => 2, 'b' => 3]);
+    expect($fortress->getPageProps('nothing'))->toBe([]);
+});
 
-        $this->assertSame(['login.top' => ['EveryTop', 'LoginTop']], $fortress->getInertiaSlots('login'));
-        $this->assertSame(['sign-up.top' => ['EveryTop']], $fortress->getInertiaSlots('sign-up'));
-        $this->assertCount(2, $fortress->getLivewireSlot('login.top'));
-        $this->assertSame('<p>sign-up</p>', $fortress->getLivewireSlot('sign-up.top')[0]('sign-up'));
-    }
+test('page props of every page come first and get the page', function () {
+    $fortress = Fortress::make()
+        ->pageProps('ping', 'own', fn (): array => ['a' => 2])
+        ->pageProps('*', 'every', fn (string $page): array => ['page' => $page, 'a' => 1]);
 
-    public function test_the_core_adds_no_page_props_of_its_own(): void
-    {
-        $this->assertSame([], Guardian::getDefaultFortress()->getPageProps('login'));
-    }
+    expect($fortress->getPageProps('ping'))->toBe(['page' => 'ping', 'a' => 2]);
+    expect($fortress->getPageProps('login'))->toBe(['page' => 'login', 'a' => 1]);
+});
 
-    #[WithFortresses('withSignedInPages')]
-    public function test_signed_in_pages_follow_their_order_and_the_features_that_are_on(): void
-    {
-        $fortress = Guardian::getDefaultFortress();
+test('a slot of every page goes with those of each page', function () {
+    $fortress = Fortress::make()
+        ->slot('login.top', 'own', livewire: 'login-top', inertia: 'LoginTop')
+        ->slot('*.top', 'every', livewire: fn (string $page): string => "<p>{$page}</p>", inertia: 'EveryTop');
 
-        $this->assertSame(
-            ['ping', 'update-password'],
-            array_column($fortress->getSignedInPages(), 'page'),
-        );
-        $this->assertTrue($fortress->isSignedInPage('ping'));
-        // Listed in the menu, a page still gets the signed-in layout only when its feature says so.
-        $this->assertFalse($fortress->usesSignedInLayout('ping'));
-        $this->assertTrue($fortress->usesSignedInLayout('update-password'));
-    }
+    expect($fortress->getInertiaSlots('login'))->toBe(['login.top' => ['EveryTop', 'LoginTop']]);
+    expect($fortress->getInertiaSlots('register'))->toBe(['register.top' => ['EveryTop']]);
+    expect($fortress->getLivewireSlots('login.top'))->toHaveCount(2);
+    expect($fortress->getLivewireSlots('register.top')[0]('register'))->toBe('<p>register</p>');
+});
 
-    #[WithFortresses('withSignedInPages')]
-    public function test_a_signed_in_page_is_removed(): void
-    {
-        $fortress = Guardian::getDefaultFortress()->withoutSignedInPage('update-password');
+test('the core adds no page props of its own', function () {
+    expect(Guardian::getDefaultFortress()->getPageProps('login'))->toBe([]);
+});
 
-        $this->assertSame(['ping'], array_column($fortress->getSignedInPages(), 'page'));
-        $this->assertFalse($fortress->isSignedInPage('update-password'));
-        $this->assertTrue($fortress->usesSignedInLayout('update-password'));
-    }
+test('pages registered for a front-end replace or add to the bundled ones', function () {
+    $page = new class extends Login {};
 
-    public function test_a_page_registered_for_a_front_end_wins_over_the_bundled_one(): void
-    {
-        $page = new class extends Login {};
+    Guardian::registerPages(Framework::Livewire, ['login' => $page::class, 'ping' => $page::class]);
 
-        Guardian::registerPages(Framework::Livewire, ['login' => $page::class, 'ping' => $page::class]);
+    $adapter = app(FrameworkResolver::class)->adapter(Framework::Livewire);
+    expect($adapter->pageAction('login'))->toBe($page::class);
+    expect($adapter->pageAction('ping'))->toBe($page::class);
+})->group('livewire');
 
-        $adapter = app(FrameworkResolver::class)->adapter(Framework::Livewire);
-        $this->assertSame($page::class, $adapter->pageAction('login'));
-        $this->assertSame($page::class, $adapter->pageAction('ping'));
-    }
+test('a page registered in place of a bundled one renders as that page', function () {
+    Guardian::registerPages(Framework::Livewire, ['login' => AcmeLogin::class]);
 
-    public function test_a_slot_only_for_livewire_gives_inertia_nothing(): void
-    {
-        $fortress = Fortress::make()->slot('login.top', livewire: 'login-top');
+    Livewire::test(AcmeLogin::class)->assertOk()->assertViewIs('guardian::login');
+})->group('livewire');
 
-        $this->assertSame([], $fortress->getInertiaSlots('login'));
-        $this->assertSame(['login-top'], $fortress->getLivewireSlot('login.top'));
-    }
-}
+test('a bundled page may be extended without return types', function () {
+    Guardian::registerPages(Framework::Livewire, ['login' => UntypedLogin::class]);
+
+    Livewire::test(UntypedLogin::class)->assertOk()->assertSet('remember', true);
+})->group('livewire');
+
+test('a page given as the route action renders as the page of its feature', function () {
+    Guardian::getDefaultFortress()->login(routeAction: AcmeLogin::class);
+
+    Livewire::test(AcmeLogin::class)->assertOk()->assertViewIs('guardian::login');
+})->group('livewire');
+
+test('a slot only for livewire gives inertia nothing', function () {
+    $fortress = Fortress::make()->slot('login.top', 'own', livewire: 'login-top');
+
+    expect($fortress->getInertiaSlots('login'))->toBe([]);
+    expect($fortress->getLivewireSlots('login.top'))->toBe(['login-top']);
+});
+
+test('a slot only for inertia gives livewire nothing', function () {
+    $fortress = Fortress::make()->slot('login.top', 'own', inertia: 'LoginTop');
+
+    expect($fortress->getLivewireSlots('login.top'))->toBe([]);
+    expect($fortress->getInertiaSlots('login'))->toBe(['login.top' => ['LoginTop']]);
+});
+
+test('the inertia slots of a page leave those of a page starting with its key', function () {
+    $fortress = Fortress::make()->slot('login-code.top', 'own', inertia: 'LoginCodeTop');
+
+    expect($fortress->getInertiaSlots('login'))->toBe([]);
+    expect($fortress->getInertiaSlots('login-code'))->toBe(['login-code.top' => ['LoginCodeTop']]);
+});

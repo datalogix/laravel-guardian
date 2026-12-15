@@ -3,45 +3,54 @@
 namespace Datalogix\Guardian\Concerns;
 
 use Closure;
-use Datalogix\Guardian\Exceptions\UnsupportedAuthGuardException;
 use Illuminate\Support\Facades\DB;
 
 trait HasDatabaseTransactions
 {
-    protected bool|Closure $hasDatabaseTransactions = true;
+    /**
+     * @var bool|(Closure(static): bool)
+     */
+    protected bool|Closure $databaseTransactionsCondition = true;
 
-    public function databaseTransactions(bool|Closure $condition = true): static
+    /**
+     * @param  bool|(Closure(static): bool)  $when  A closure is read on each transaction.
+     */
+    public function databaseTransactions(bool|Closure $when = true): static
     {
-        $this->hasDatabaseTransactions = $condition;
+        $this->databaseTransactionsCondition = $when;
 
         return $this;
     }
 
-    public function hasDatabaseTransactions(): bool
+    protected function usesDatabaseTransactions(): bool
     {
-        return (bool) value($this->hasDatabaseTransactions);
+        return (bool) value($this->databaseTransactionsCondition, $this);
     }
 
+    /**
+     * @template TReturn
+     *
+     * @param  Closure(): TReturn  $callback
+     * @return TReturn
+     */
     public function wrapInDatabaseTransaction(Closure $callback): mixed
     {
-        if (! $this->hasDatabaseTransactions()) {
+        if (! $this->usesDatabaseTransactions()) {
             return $callback();
         }
 
-        try {
-            $users = (new ($this->authModelClass()))->getConnectionName();
-        } catch (UnsupportedAuthGuardException) {
-            // A guard without a provider has no model: its users are on the default connection.
-            $users = null;
-        }
+        $modelClass = $this->findUserModelClass();
 
-        $users ??= config('database.default');
-        $guardian = config('guardian.database_connection') ?? config('database.default');
+        // A guard without a provider has no model: its users are on the default connection.
+        $usersConnection = $modelClass ? (new $modelClass)->getConnectionName() : null;
+
+        $usersConnection ??= config('database.default');
+        $guardianConnection = config('guardian.database_connection') ?? config('database.default');
 
         // The tables of the plugins may live on a connection of their own: a failure rolls both back.
         // Not one transaction across them: a crash between the two commits can still split them.
-        return $users === $guardian
-            ? DB::connection($users)->transaction($callback)
-            : DB::connection($users)->transaction(fn () => DB::connection($guardian)->transaction($callback));
+        return $usersConnection === $guardianConnection
+            ? DB::connection($usersConnection)->transaction($callback)
+            : DB::connection($usersConnection)->transaction(fn () => DB::connection($guardianConnection)->transaction($callback));
     }
 }

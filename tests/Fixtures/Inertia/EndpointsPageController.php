@@ -11,7 +11,7 @@ class EndpointsPageController extends PageController
 {
     protected static function page(): string
     {
-        return 'update-password';
+        return 'confirm-password';
     }
 
     public static function endpoints(): array

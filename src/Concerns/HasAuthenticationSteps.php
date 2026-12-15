@@ -2,81 +2,67 @@
 
 namespace Datalogix\Guardian\Concerns;
 
-use Closure;
 use Datalogix\Guardian\Contracts\AuthenticationStep;
-use Datalogix\Guardian\Exceptions\AuthenticationStepException;
-use Datalogix\Guardian\Support\SignIn;
+use Datalogix\Guardian\Exceptions\AuthenticationStepConfigurationException;
+use Datalogix\Guardian\Support\Flow\AuthenticationStepInstances;
+use Datalogix\Guardian\Support\Registries\OrderedItems;
+use LogicException;
 
 trait HasAuthenticationSteps
 {
     /**
      * In the order they are checked.
      *
-     * @var array<string, AuthenticationStep|class-string<AuthenticationStep>>|null
+     * @var OrderedItems<AuthenticationStep|class-string<AuthenticationStep>>
      */
-    protected ?array $authenticationSteps = null;
+    protected OrderedItems $authenticationSteps;
 
-    /**
-     * @var array<int, Closure(SignIn): void>
-     */
-    protected array $beforeSignInCallbacks = [];
+    protected int|false $authenticationStepTimeoutSeconds = 900;
 
-    /**
-     * @var array<int, Closure(SignIn): void>
-     */
-    protected array $afterSignInCallbacks = [];
-
-    /**
-     * @var array<string, Closure(SignIn): array<string, mixed>>
-     */
-    protected array $signInDetails = [];
-
-    /**
-     * @return array<string, class-string<AuthenticationStep>>
-     */
-    protected function coreAuthenticationSteps(): array
+    protected function initializeHasAuthenticationSteps(): void
     {
-        return [];
+        $this->authenticationSteps = new OrderedItems(
+            [],
+            fn (string $name, string $position): AuthenticationStepConfigurationException => AuthenticationStepConfigurationException::unknownPosition($this->idForMessages(), $name, $position),
+        );
     }
 
     /**
-     * A step of the same name is replaced where it is, unless `before` or `after` moves it.
-     * A class is made through the container, with this fortress.
+     * A step of the same name is replaced where it is, unless `before` or `after` moves it. A class is made through
+     * the container, with this fortress, once per request; an instance is kept as given. Every fortress of the same
+     * guard must have the same steps, in the same order: logged in to one, a user is logged in to all of them.
      *
      * @param  AuthenticationStep|class-string<AuthenticationStep>  $step
+     *
+     * @throws AuthenticationStepConfigurationException When placed next to a step the fortress never had.
+     * @throws LogicException When given both `$before` and `$after`, or placed next to itself.
      */
     public function authenticationStep(string $name, AuthenticationStep|string $step, ?string $before = null, ?string $after = null): static
     {
-        $this->authenticationSteps ??= $this->coreAuthenticationSteps();
+        $this->authenticationSteps->place($name, $step, $before, $after);
 
-        $position = $before ?? $after;
+        return $this;
+    }
 
-        if ($position === null) {
-            $this->authenticationSteps[$name] = $step;
-
-            return $this;
+    /**
+     * How long, in seconds, a login may wait on its steps before it starts over; `false` for ever.
+     *
+     * @throws AuthenticationStepConfigurationException When below 1.
+     */
+    public function authenticationStepTimeoutSeconds(int|false $seconds): static
+    {
+        if ($seconds !== false && $seconds < 1) {
+            throw AuthenticationStepConfigurationException::invalidTimeout($this->idForMessages(), $seconds);
         }
 
-        if ($position === $name || ! array_key_exists($position, $this->authenticationSteps)) {
-            throw AuthenticationStepException::unknownPosition($this->getId(), $name, $position);
-        }
-
-        unset($this->authenticationSteps[$name]);
-
-        $offset = array_search($position, array_keys($this->authenticationSteps), true) + ($before === null ? 1 : 0);
-
-        $this->authenticationSteps = array_slice($this->authenticationSteps, 0, $offset, true)
-            + [$name => $step]
-            + array_slice($this->authenticationSteps, $offset, null, true);
+        $this->authenticationStepTimeoutSeconds = $seconds;
 
         return $this;
     }
 
     public function withoutAuthenticationStep(string $name): static
     {
-        $this->authenticationSteps ??= $this->coreAuthenticationSteps();
-
-        unset($this->authenticationSteps[$name]);
+        $this->authenticationSteps->remove($name);
 
         return $this;
     }
@@ -86,85 +72,26 @@ trait HasAuthenticationSteps
      */
     public function getAuthenticationSteps(): array
     {
-        $this->authenticationSteps ??= $this->coreAuthenticationSteps();
+        $instances = app(AuthenticationStepInstances::class);
+        $steps = [];
 
-        foreach ($this->authenticationSteps as $name => $step) {
-            if (is_string($step)) {
-                $this->authenticationSteps[$name] = app($step, ['fortress' => $this]);
-            }
+        foreach ($this->authenticationSteps->all() as $name => $step) {
+            $steps[$name] = is_string($step) ? $instances->resolve($this, $name, $step) : $step;
         }
 
-        return $this->authenticationSteps;
+        return $steps;
     }
 
+    /**
+     * @throws AuthenticationStepConfigurationException When the fortress has no such step.
+     */
     public function getAuthenticationStep(string $name): AuthenticationStep
     {
-        return $this->getAuthenticationSteps()[$name] ?? throw AuthenticationStepException::unknown($this->getId(), $name);
+        return $this->getAuthenticationSteps()[$name] ?? throw AuthenticationStepConfigurationException::unknown($this->idForMessages(), $name);
     }
 
     public function hasAuthenticationStep(string $name): bool
     {
-        return array_key_exists($name, $this->getAuthenticationSteps());
-    }
-
-    /**
-     * Once every step is passed, before the user is signed in: an exception keeps them out.
-     *
-     * @param  Closure(SignIn): void  $callback
-     */
-    public function beforeSignIn(Closure $callback): static
-    {
-        $this->beforeSignInCallbacks[] = $callback;
-
-        return $this;
-    }
-
-    /**
-     * Once the user is signed in and the session regenerated.
-     *
-     * @param  Closure(SignIn): void  $callback
-     */
-    public function afterSignIn(Closure $callback): static
-    {
-        $this->afterSignInCallbacks[] = $callback;
-
-        return $this;
-    }
-
-    /**
-     * Details recorded with the sign-in in the account events, like whether it came from a new device: `$details`
-     * runs once the user is signed in, before the event is recorded. One of the same name takes the place of the first.
-     *
-     * @param  Closure(SignIn): array<string, mixed>  $details
-     */
-    public function signInDetails(string $name, Closure $details): static
-    {
-        $this->signInDetails[$name] = $details;
-
-        return $this;
-    }
-
-    /**
-     * @return array<string, Closure(SignIn): array<string, mixed>>
-     */
-    public function getSignInDetails(): array
-    {
-        return $this->signInDetails;
-    }
-
-    /**
-     * @return array<int, Closure(SignIn): void>
-     */
-    public function getBeforeSignInCallbacks(): array
-    {
-        return $this->beforeSignInCallbacks;
-    }
-
-    /**
-     * @return array<int, Closure(SignIn): void>
-     */
-    public function getAfterSignInCallbacks(): array
-    {
-        return $this->afterSignInCallbacks;
+        return array_key_exists($name, $this->authenticationSteps->all());
     }
 }

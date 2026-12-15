@@ -2,48 +2,61 @@
 
 namespace Datalogix\Guardian\Actions;
 
-use Datalogix\Guardian\Actions\Contracts\HasValidationRules;
+use Datalogix\Guardian\Actions\Concerns\HasRateLimiter;
+use Datalogix\Guardian\Actions\Concerns\UsesTimebox;
 use Datalogix\Guardian\Exceptions\PasswordConfirmationException;
-use Datalogix\Guardian\Exceptions\UnsupportedAuthGuardException;
+use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
 use Illuminate\Contracts\Auth\Authenticatable;
-use Illuminate\Support\Timebox;
+use Illuminate\Contracts\Auth\Guard;
+use Illuminate\Contracts\Auth\UserProvider;
 
-class ConfirmPassword implements HasValidationRules
+class ConfirmPassword
 {
-    use Concerns\HasRateLimiter;
+    use HasRateLimiter;
+    use UsesTimebox;
 
+    /**
+     * @param  array<string, mixed>  $data
+     *
+     * @throws PasswordConfirmationException When nobody is logged in, the password is wrong, or the limit is reached.
+     */
     public function __invoke(array $data = []): void
     {
-        $auth = Guardian::auth();
+        $fortress = Guardian::getCurrentOrDefaultFortress();
+        $auth = $fortress->auth();
         $user = $auth->user();
 
         if (! $user) {
             throw PasswordConfirmationException::invalid();
         }
 
-        $maxAttempts = Guardian::getPasswordConfirmationFeature()->getMaxAttempts();
-        $throttleKey = $this->throttleKey($auth->id(), includeIp: false);
+        $maxAttempts = $fortress->getConfirmPasswordFeature()->getMaxAttempts();
+        // Per user from every IP: the user is known, and changing address must not reset the count.
+        $throttleKey = $this->throttleKey($this->userKey($user), includeIp: false);
 
         $this->reserveAttempt(
             $throttleKey,
             $maxAttempts,
-            fn (int $seconds) => throw PasswordConfirmationException::rateLimited($seconds)
+            fn (int $seconds): never => throw PasswordConfirmationException::rateLimited($seconds)
         );
 
-        if (! $this->timeboxedValidate($auth, $user, $data)) {
+        if (! $this->timeboxedConfirm($fortress, $auth, $user, $data)) {
             throw PasswordConfirmationException::invalid();
         }
 
-        $this->clearRateLimiterIfThrottled($throttleKey, $maxAttempts);
+        $this->clearAttempts($throttleKey, $maxAttempts);
 
-        Guardian::markPasswordConfirmed();
+        $fortress->markPasswordConfirmed();
     }
 
-    protected function timeboxedValidate($auth, Authenticatable $user, array $data): bool
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function timeboxedConfirm(Fortress $fortress, Guard $auth, Authenticatable $user, array $data): bool
     {
-        return app(Timebox::class)->call(function ($timebox) use ($auth, $user, $data) {
-            $valid = $this->validate($auth, $user, $data);
+        return $this->timeboxed(function ($timebox) use ($fortress, $auth, $user, $data): bool {
+            $valid = $this->passwordIsValid($fortress, $auth, $user, $data);
 
             // Only a correct password returns early, so timing does not reveal a wrong one.
             if ($valid) {
@@ -51,23 +64,29 @@ class ConfirmPassword implements HasValidationRules
             }
 
             return $valid;
-        }, config('auth.timebox_duration', 200000));
+        });
     }
 
     /**
-     * The password of the signed-in user itself: looked up again by its identifier, it could be another record's.
+     * Checked against the logged-in user itself through the provider: looked up again by its identifier, it could be
+     * another record's. A guard without a provider can only `validate()` by the identifier.
+     *
+     * @param  array<string, mixed>  $data
      */
-    protected function validate($auth, Authenticatable $user, array $data): bool
+    protected function passwordIsValid(Fortress $fortress, Guard $auth, Authenticatable $user, array $data): bool
     {
-        try {
-            return Guardian::authProvider()->validateCredentials($user, ['password' => (string) ($data['password'] ?? '')]);
-        } catch (UnsupportedAuthGuardException) {
-            $identifierKey = Guardian::getIdentifierKey();
-
-            return $auth->validate([...$data, $identifierKey->value => data_get($user, $identifierKey->value)]);
+        if (($provider = $fortress->findUserProvider()) instanceof UserProvider) {
+            return $provider->validateCredentials($user, ['password' => (string) ($data['password'] ?? '')]);
         }
+
+        $identifier = $fortress->getIdentifierType();
+
+        return $auth->validate([...$data, $identifier->value => data_get($user, $identifier->value)]);
     }
 
+    /**
+     * @return array<string, array<int, mixed>>
+     */
     public static function rules(): array
     {
         return [

@@ -3,23 +3,24 @@
 namespace Datalogix\Guardian\Tests\Feature\Exceptions;
 
 use Datalogix\Guardian\Exceptions\PasswordConfirmationException;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Validation\ValidationException;
 
-class PasswordConfirmationExceptionTest extends TestCase
-{
-    public function test_invalid(): void
-    {
-        $exception = PasswordConfirmationException::invalid();
+test('a wrong password tells auth password', function () {
+    $exception = PasswordConfirmationException::invalid();
 
-        $this->assertInstanceOf(ValidationException::class, $exception);
-        $this->assertSame([__('auth.password')], $exception->errors()['password']);
-    }
+    expect($exception)->toBeInstanceOf(ValidationException::class);
+    expect($exception->errors()['password'])->toBe([__('auth.password')]);
+});
 
-    public function test_rate_limited(): void
-    {
-        $exception = PasswordConfirmationException::rateLimited(20);
+test('rate limited tells the seconds under password', function () {
+    $exception = PasswordConfirmationException::rateLimited(20);
 
-        $this->assertSame(['Too many attempts. Please try again in 20 seconds.'], $exception->errors()['password']);
-    }
-}
+    expect($exception->errors()['password'])->toBe(['Too many attempts. Please try again in 20 seconds.']);
+});
+
+test('a subclass of a plugin gets its own class from the factories', function () {
+    $subclass = (new class(validator([], [])) extends PasswordConfirmationException {})::class;
+
+    expect($subclass::invalid())->toBeInstanceOf($subclass);
+    expect($subclass::rateLimited(20))->toBeInstanceOf($subclass);
+});

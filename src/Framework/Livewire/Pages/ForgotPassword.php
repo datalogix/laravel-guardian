@@ -3,29 +3,41 @@
 namespace Datalogix\Guardian\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Actions\ForgotPassword as ForgotPasswordAction;
-use Datalogix\Guardian\Contracts\Identifier;
+use Datalogix\Guardian\Contracts\IdentifierType;
 use Datalogix\Guardian\Guardian;
+use Illuminate\Contracts\Support\Responsable;
 use Livewire\Attributes\Locked;
 
 class ForgotPassword extends Page
 {
     #[Locked]
-    public Identifier $identifierKey;
+    public IdentifierType $identifierType;
 
-    public string $login = '';
+    public string $identifier = '';
 
-    public function mount()
+    protected function getTitle(): ?string
     {
-        $this->identifierKey = Guardian::getIdentifierKey();
+        return __('Forgot your password?');
     }
 
+    /**
+     * @return void
+     */
+    public function mount()
+    {
+        $this->identifierType = Guardian::getIdentifierType();
+    }
+
+    /**
+     * @return Responsable
+     */
     public function submit()
     {
         $action = app(ForgotPasswordAction::class);
-        $data = $this->validate($action::rules());
+        $data = $this->validate($action::rules(), [], $action::validationAttributes());
 
         $status = $action($data);
 
-        return app(Guardian::getForgotPasswordFeature()->getResponse(), ['status' => $status]);
+        return Guardian::getForgotPasswordFeature()->makeResponse(['status' => $status]);
     }
 }

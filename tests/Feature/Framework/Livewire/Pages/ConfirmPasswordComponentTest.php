@@ -2,42 +2,42 @@
 
 namespace Datalogix\Guardian\Tests\Feature\Framework\Livewire\Pages;
 
+use Datalogix\Guardian\Exceptions\PasswordConfirmationException;
 use Datalogix\Guardian\Framework\Livewire\Pages\ConfirmPassword;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\Guardian;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
-use PHPUnit\Framework\Attributes\Group;
 
-#[Group('livewire')]
-class ConfirmPasswordComponentTest extends TestCase
-{
-    public function test_it_renders_for_authenticated_users(): void
-    {
-        $this->actingAs($this->createUser());
+pest()->group('livewire');
 
-        Livewire::test(ConfirmPassword::class)->assertOk();
-    }
+test('submit confirms a correct password', function () {
+    $user = $this->createUser(['password' => Hash::make('secret123')]);
+    $this->actingAs($user);
 
-    public function test_submit_confirms_a_correct_password(): void
-    {
-        $user = $this->createUser(['password' => Hash::make('secret123')]);
-        $this->actingAs($user);
+    Livewire::test(ConfirmPassword::class)
+        ->set('password', 'secret123')
+        ->call('submit');
 
-        Livewire::test(ConfirmPassword::class)
-            ->set('password', 'secret123')
-            ->call('submit');
+    expect(Guardian::passwordWasRecentlyConfirmed())->toBeTrue();
+});
 
-        $this->assertNotNull(session('auth.password_confirmed_at'));
-    }
+test('a confirmed password goes on to the intended page', function () {
+    $this->loginNewUser();
+    session()->put('url.intended', url('/settings'));
 
-    public function test_submit_fails_for_an_incorrect_password(): void
-    {
-        $user = $this->createUser(['password' => Hash::make('secret123')]);
-        $this->actingAs($user);
+    Livewire::test(ConfirmPassword::class)
+        ->set('password', 'password')
+        ->call('submit')
+        ->assertRedirect(url('/settings'));
+});
 
-        Livewire::test(ConfirmPassword::class)
-            ->set('password', 'wrong')
-            ->call('submit')
-            ->assertHasErrors('password');
-    }
-}
+test('a wrong password is told under the password', function () {
+    $user = $this->createUser(['password' => Hash::make('secret123')]);
+    $this->actingAs($user);
+
+    $component = Livewire::test(ConfirmPassword::class)
+        ->set('password', 'wrong')
+        ->call('submit');
+
+    expect($component->errors()->get('password'))->toBe(PasswordConfirmationException::invalid()->errors()['password']);
+});

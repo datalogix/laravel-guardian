@@ -1,0 +1,135 @@
+<?php
+
+namespace Datalogix\Guardian\Tests\Tallkit;
+
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Date;
+
+pest()->group('livewire');
+
+function devices(array $items, string $attributes = 'revoke="logout"'): string
+{
+    return Blade::render("<x-guardian::devices :items=\"\$items\" {$attributes} />", ['items' => $items]);
+}
+
+function device(array $item = []): array
+{
+    return [
+        'id' => 7,
+        'name' => 'Chrome on macOS',
+        'ip_address' => '10.0.0.1',
+        'last_active_at' => '2026-01-01T10:00:00+00:00',
+        ...$item,
+    ];
+}
+
+test('devices render nothing without items', function () {
+    expect(trim(devices([])))->toBe('');
+});
+
+test('devices give the id to the action as JavaScript', function () {
+    expect(devices([device()]))->toContain('logout(7)');
+    expect(devices([device(['id' => '9b2f-4c1a'])]))->toContain('logout(&#039;9b2f-4c1a&#039;)');
+});
+
+test('devices name the device of each button for screen readers', function () {
+    expect(devices([device()]))->toContain('aria-label="Log out Chrome on macOS"');
+});
+
+test('devices key each item by its id', function () {
+    $html = devices([device(), device(['id' => 8])]);
+
+    expect($html)->toContain('wire:key="device-7"');
+    expect($html)->toContain('wire:key="device-8"');
+});
+
+test('devices have no button for the current one', function () {
+    $html = devices([device(['current' => true])]);
+
+    expect($html)->toContain(__('This device'));
+    expect($html)->not->toContain('logout(');
+});
+
+test('devices revoke all only with more than one', function () {
+    $attributes = 'revoke="logout" revoke-all="logoutOthers"';
+
+    expect(devices([device()], $attributes))->not->toContain('logoutOthers');
+
+    $html = devices([device(), device(['id' => 8])], $attributes);
+
+    expect($html)->toContain('logoutOthers');
+    expect($html)->toContain(__('Log out of the other devices'));
+});
+
+test('devices escape what the browser and the location say', function () {
+    $html = devices([device(['name' => '<script>alert(1)</script>', 'location' => '<b>Recife</b>'])]);
+
+    expect($html)->not->toContain('<script>alert(1)</script>');
+    expect($html)->not->toContain('<b>Recife</b>');
+    expect($html)->toContain('&lt;script&gt;');
+});
+
+test('devices tell what is known of each one', function () {
+    $html = devices([device(['name' => null, 'remembered' => true])]);
+
+    expect($html)->toContain(__('Unknown device'));
+    expect($html)->toContain(__('Remembered'));
+    expect(devices([device()]))->not->toContain(__('Remembered'));
+});
+
+test('devices tell a device never used once', function () {
+    app()->setLocale('pt_BR');
+
+    $html = devices([device(['last_active_at' => null])]);
+
+    expect($html)->toContain(__('Never used'));
+});
+
+test('devices take the labels and the confirmations they are given', function () {
+    $items = [device(['remembered' => true]), device(['id' => 8])];
+    $html = devices($items, 'revoke="logout" revoke-all="logoutOthers" revoke-label="End session" revoke-all-label="End the others" revoke-confirm="End it?" revoke-all-confirm="End them all?" remembered-label="Trusted"');
+
+    // Asked first: the action runs from the click once confirmed.
+    expect($html)->toContain('$wire.logout(7)')->not->toContain('wire:click="logout(7)"');
+    expect($html)->toContain('$tallkit.confirm(')->toContain('End it?')->toContain('End them all?')->not->toContain('wire:confirm');
+    expect($html)->toContain('aria-label="End session Chrome on macOS"');
+    expect($html)->toContain('End the others');
+    expect($html)->toContain('Trusted');
+    expect($html)->not->toContain(__('Log out'));
+    expect($html)->not->toContain(__('Remembered'));
+    expect(devices($items, 'revoke="logout" revoke-all="logoutOthers"'))->not->toContain('$tallkit.confirm(');
+});
+
+test('devices tell their dates as ISO 8601 and in full on hover', function (string|Carbon $date) {
+    $html = devices([device(['last_active_at' => $date, 'logged_in_at' => $date])]);
+    $title = 'title="'.e(Date::parse('2026-01-01T10:00:00+00:00')->isoFormat('LLL')).'"';
+
+    expect(substr_count($html, 'datetime="2026-01-01T10:00:00+00:00"'))->toBe(2);
+    expect(substr_count($html, $title))->toBe(2);
+    expect($html)->not->toContain(__('Never used'));
+})->with([
+    'a string' => ['2026-01-01T10:00:00+00:00'],
+    // Made once the application has booted, as the Date facade needs it.
+    'a date' => [fn () => Date::parse('2026-01-01 10:00:00', 'UTC')],
+]);
+
+test('devices tell where each one is', function () {
+    $text = fn (array $item): ?string => preg_replace('/\s+/', ' ', strip_tags(devices([device($item)])));
+
+    expect($text(['location' => 'Recife']))->toContain('10.0.0.1 · Recife');
+    expect($text(['ip_address' => null, 'name' => null]))->toContain(__('Unknown IP'));
+    expect(devices([device(['name' => null])]))->toContain('aria-label="'.__('Log out').' '.__('Unknown device').'"');
+});
+
+test('devices tell the login and where each one was last active', function () {
+    $this->travelTo(Date::parse('2026-01-01 12:00:00', 'UTC'));
+    $text = fn (array $item): ?string => preg_replace('/\s+/', ' ', strip_tags(devices([device($item)])));
+
+    expect($text([
+        'logged_in_at' => '2026-01-01T09:00:00+00:00',
+        'last_ip_address' => '10.0.0.2',
+        'last_location' => 'Olinda',
+    ]))->toContain(__('Logged in :time', ['time' => '3 hours ago']).' · '.__('Last active from :ip', ['ip' => '10.0.0.2 · Olinda']));
+    expect($text(['last_ip_address' => '10.0.0.1']))->not->toContain('Last active from');
+});

@@ -4,15 +4,12 @@ namespace Datalogix\Guardian\Tests\Feature\Commands;
 
 use Datalogix\Guardian\Contracts\Prunable;
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Guardian;
-use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
-use Datalogix\GuardianPluginKit\Testing\Fixtures\Plugins\RecordingPrunable;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\Testing\Fixtures\Prunables\RecordingPrunable;
 
-class PruneCommandTest extends TestCase
-{
-    protected function fortresses(): array
-    {
+use function Orchestra\Testbench\Pest\defineEnvironment;
+
+defineEnvironment(function () {
+    $this->withFortresses(function (): array {
         $invoices = new class implements Prunable
         {
             public function prune(array $fortresses, ?int $days = null): int
@@ -20,88 +17,61 @@ class PruneCommandTest extends TestCase
                 return 1;
             }
 
-            public function describe(int $count): string
+            public function describeCount(int $count): string
             {
                 return "{$count} invoice(s)";
             }
         };
 
         return [Fortress::make()->basic()->prunable('invoices', $invoices)->prunable('plans', RecordingPrunable::class)];
-    }
+    });
+});
 
-    protected function withoutPrunables(): array
-    {
-        return [Fortress::make()->basic()];
-    }
+it('prunes everything at once', function () {
+    $this->artisan('guardian:prune')
+        ->expectsOutput('Pruned 1 invoice(s) and 3 plan(s).')
+        ->assertSuccessful();
 
-    protected function withoutPlans(): array
-    {
-        return [Fortress::make()->basic()->prunable('plans', RecordingPrunable::class)->withoutPrunable('plans')->withoutPrunable('missing')];
-    }
+    expect(RecordingPrunable::$runs)->toBe([[['default'], null]]);
+});
 
-    protected function setUp(): void
-    {
-        parent::setUp();
+test('the days can be given', function () {
+    $this->artisan('guardian:prune', ['--days' => ['plans=5']])->assertSuccessful();
 
-        RecordingPrunable::$runs = [];
-    }
+    expect(RecordingPrunable::$runs)->toBe([[['default'], 5]]);
+});
 
-    public function test_it_prunes_everything_at_once(): void
-    {
-        $this->artisan('guardian:prune')
-            ->expectsOutput('Pruned 1 invoice(s) and 3 plan(s).')
-            ->assertSuccessful();
+test('zero days are a whole number', function () {
+    $this->artisan('guardian:prune', ['--days' => ['plans=0']])->assertSuccessful();
 
-        $this->assertSame([[['default'], null]], RecordingPrunable::$runs);
-    }
+    expect(RecordingPrunable::$runs)->toBe([[['default'], 0]]);
+});
 
-    #[WithFortresses('withoutPlans')]
-    public function test_a_prunable_can_be_removed(): void
-    {
-        $this->assertSame([], Guardian::getDefaultFortress()->getPrunables());
-        $this->assertFalse(Guardian::getDefaultFortress()->hasAnythingToPrune());
+test('days that are not a whole number prune nothing', function (string $days) {
+    $this->artisan('guardian:prune', ['--days' => [$days]])
+        ->expectsOutput('The days of [plans] must be a whole number, 0 or more.')
+        ->assertFailed();
 
-        $this->artisan('guardian:prune')
-            ->expectsOutput('Nothing to prune.')
-            ->assertSuccessful();
+    expect(RecordingPrunable::$runs)->toBe([]);
+})->with([
+    'a word' => ['plans=ninety'],
+    'below zero' => ['plans=-1'],
+    'a fraction' => ['plans=1.5'],
+    'no days' => ['plans'],
+]);
 
-        $this->assertSame([], RecordingPrunable::$runs);
-    }
+test('an unknown name prunes nothing', function () {
+    $this->artisan('guardian:prune', ['--days' => ['plan=5']])
+        ->expectsOutput('There is nothing named [plan] to prune: use one of invoices, plans.')
+        ->assertFailed();
 
-    #[WithFortresses('withoutPrunables')]
-    public function test_without_anything_to_prune_it_says_so(): void
-    {
-        $this->artisan('guardian:prune')
-            ->expectsOutput('Nothing to prune.')
-            ->assertSuccessful();
-    }
+    expect(RecordingPrunable::$runs)->toBe([]);
+});
 
-    public function test_the_days_can_be_given(): void
-    {
-        $this->artisan('guardian:prune', ['--days' => ['plans=5']])->assertSuccessful();
+test('days given twice prune nothing', function () {
+    $this->artisan('guardian:prune', ['--days' => ['plans=5', 'plans=30']])
+        ->expectsOutput('The days of [plans] are given more than once.')
+        ->assertFailed();
 
-        $this->assertSame([[['default'], 5]], RecordingPrunable::$runs);
-    }
-
-    public function test_days_that_are_not_a_whole_number_prune_nothing(): void
-    {
-        $this->artisan('guardian:prune', ['--days' => ['plans=ninety']])
-            ->expectsOutput('The days of [plans] must be a whole number, 0 or more.')
-            ->assertFailed();
-
-        $this->artisan('guardian:prune', ['--days' => ['plans=-1']])->assertFailed();
-        $this->artisan('guardian:prune', ['--days' => ['plans=1.5']])->assertFailed();
-        $this->artisan('guardian:prune', ['--days' => ['plans']])->assertFailed();
-
-        $this->assertSame([], RecordingPrunable::$runs);
-    }
-
-    public function test_an_unknown_name_prunes_nothing(): void
-    {
-        $this->artisan('guardian:prune', ['--days' => ['plan=5']])
-            ->expectsOutput('There is nothing named [plan] to prune: use one of invoices, plans.')
-            ->assertFailed();
-
-        $this->assertSame([], RecordingPrunable::$runs);
-    }
-}
+    expect(RecordingPrunable::$runs)->toBe([]);
+});

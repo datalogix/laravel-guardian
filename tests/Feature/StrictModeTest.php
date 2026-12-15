@@ -1,15 +1,19 @@
 <?php
 
+/**
+ * Applications often run with `Model::shouldBeStrict()`: Guardian must not read the columns a table may lack,
+ * like those of a feature another fortress has, or a name when users log in with a CPF.
+ */
+
 namespace Datalogix\Guardian\Tests\Feature;
 
 use Datalogix\Guardian\Actions\Login;
 use Datalogix\Guardian\Actions\ResetPassword;
+use Datalogix\Guardian\Events\CollectingUserData;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\UserAttributes;
-use Datalogix\GuardianPluginKit\Events\CollectingUserData;
-use Datalogix\GuardianPluginKit\Testing\Fixtures\User;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\Support\Database\UserAttributes;
+use Datalogix\Guardian\Testing\Fixtures\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Hash;
@@ -17,63 +21,48 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * Applications often run with `Model::shouldBeStrict()`: Guardian must not read the columns a table may lack,
- * like those of a feature another fortress has, or a name when users sign in with a CPF.
- */
-class StrictModeTest extends TestCase
-{
-    protected function fortresses(): array
-    {
-        return [Fortress::make()->basic()->default()];
-    }
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
+defineEnvironment(function () {
+    $this->withFortresses(fn (): array => [Fortress::make()->basic()->default()]);
+});
 
-        Notification::fake();
-        User::query()->insert(['name' => 'Jane', 'email' => 'jane@example.com', 'password' => Hash::make('secret123'), 'can_access' => true]);
+beforeEach(function () {
+    Notification::fake();
+    User::query()->insert(['name' => 'Jane', 'email' => 'jane@example.com', 'password' => Hash::make('secret123'), 'can_access' => true]);
 
-        Schema::table('users', fn (Blueprint $table) => $table->dropColumn('name'));
+    Schema::table('users', fn (Blueprint $table) => $table->dropColumn('name'));
 
-        Model::preventAccessingMissingAttributes();
-    }
+    Model::shouldBeStrict();
+});
 
-    protected function tearDown(): void
-    {
-        Model::preventAccessingMissingAttributes(false);
+afterEach(function () {
+    Model::shouldBeStrict(false);
+});
 
-        parent::tearDown();
-    }
+test('a user logs in without a name column', function () {
+    app(Login::class)(['identifier' => 'jane@example.com', 'password' => 'secret123']);
 
-    public function test_signing_in(): void
-    {
-        app(Login::class)(['login' => 'jane@example.com', 'password' => 'secret123']);
+    $this->assertAuthenticated();
+});
 
-        $this->assertAuthenticated();
-    }
+test('a user resets the password without a name column', function () {
+    app(ResetPassword::class)([
+        'token' => Password::broker()->createToken(User::firstWhere('email', 'jane@example.com')),
+        'email' => 'jane@example.com',
+        'password' => 'Chosen-password-1',
+        'password_confirmation' => 'Chosen-password-1',
+    ]);
 
-    public function test_resetting_the_password(): void
-    {
-        app(ResetPassword::class)([
-            'token' => Password::broker()->createToken(User::firstWhere('email', 'jane@example.com')),
-            'email' => 'jane@example.com',
-            'password' => 'Chosen-password-1',
-            'password_confirmation' => 'Chosen-password-1',
-        ]);
+    expect(Hash::check('Chosen-password-1', User::firstWhere('email', 'jane@example.com')->password))->toBeTrue();
+});
 
-        $this->assertTrue(Hash::check('Chosen-password-1', User::firstWhere('email', 'jane@example.com')->password));
-    }
+test('the data of a user without a name column is collected', function () {
+    $user = User::firstWhere('email', 'jane@example.com');
 
-    public function test_collecting_the_data_of_the_user(): void
-    {
-        $user = User::firstWhere('email', 'jane@example.com');
+    event($collecting = new CollectingUserData(Guardian::getCurrentOrDefaultFortress(), $user));
 
-        event($collecting = new CollectingUserData(Guardian::getCurrentOrDefaultFortress(), $user));
-
-        $this->assertSame([], $collecting->sections);
-        $this->assertSame('jane@example.com', UserAttributes::get($user, 'email'));
-        $this->assertNull(UserAttributes::get($user, 'name'));
-    }
-}
+    expect($collecting->sections())->toBe([]);
+    expect(UserAttributes::get($user, 'email'))->toBe('jane@example.com');
+    expect(UserAttributes::get($user, 'name'))->toBeNull();
+});

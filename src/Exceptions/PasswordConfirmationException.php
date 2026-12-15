@@ -5,6 +5,10 @@ namespace Datalogix\Guardian\Exceptions;
 use Datalogix\Guardian\Exceptions\Concerns\HasRateLimitedMessage;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Not final: a plugin's refusal for a password not confirmed recently extends it, so one `catch` of this class and
+ * `Guardian::redirectToPasswordConfirmation()` handle those of every plugin.
+ */
 class PasswordConfirmationException extends ValidationException
 {
     use HasRateLimitedMessage;
@@ -18,6 +22,6 @@ class PasswordConfirmationException extends ValidationException
 
     public static function rateLimited(int $seconds): static
     {
-        return static::rateLimitedMessage('password', $seconds);
+        return static::withRateLimitedMessage('password', $seconds);
     }
 }

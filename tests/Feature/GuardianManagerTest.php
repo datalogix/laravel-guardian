@@ -2,172 +2,183 @@
 
 namespace Datalogix\Guardian\Tests\Feature;
 
-use Datalogix\Guardian\Events\FortressBootCompleted;
-use Datalogix\Guardian\Events\FortressBootFailed;
-use Datalogix\Guardian\Events\FortressBootStarting;
+use Datalogix\Guardian\Enums\Framework;
 use Datalogix\Guardian\Events\ServingGuardian;
+use Datalogix\Guardian\Exceptions\FacadeConfigurationException;
+use Datalogix\Guardian\Exceptions\FortressRegistryConfigurationException;
 use Datalogix\Guardian\Fortress;
+use Datalogix\Guardian\FortressRegistry;
+use Datalogix\Guardian\Framework\FrameworkResolver;
 use Datalogix\Guardian\GuardianManager;
-use Datalogix\Guardian\Http\Responses\LoginResponse;
-use Datalogix\Guardian\Support\AuthenticationFlowResult;
-use Datalogix\GuardianPluginKit\Testing\Fixtures\Steps\AcceptTermsResponse;
-use Datalogix\GuardianPluginKit\Testing\Fixtures\Steps\AcceptTermsStep;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\Tests\Fixtures\Pages\AcmeLogin;
 use Illuminate\Support\Facades\Event;
 use RuntimeException;
+use ValueError;
 
-class GuardianManagerTest extends TestCase
-{
-    public function test_get_fortresses_returns_registered_fortresses(): void
-    {
-        $this->assertCount(1, app('guardian')->getFortresses());
-    }
+test('register fortress adds it to the registry', function () {
+    app(FortressRegistry::class)->reset();
 
-    public function test_register_fortress_adds_it_to_the_registry(): void
-    {
-        app('guardian')->registerFortress(Fortress::make()->id('extra'));
+    app('guardian')->registerFortress(Fortress::make()->id('extra')->default());
 
-        $this->assertCount(2, app('guardian')->getFortresses());
-    }
+    expect(array_keys(app('guardian')->getFortresses()))->toBe(['extra']);
+});
 
-    public function test_get_current_or_default_fortress_falls_back_to_default(): void
-    {
-        $this->assertSame('default', app('guardian')->getCurrentOrDefaultFortress()->getId());
-    }
+test('a fortress registered once guardian booted fails', function () {
+    expect(fn () => app('guardian')->registerFortress(Fortress::make()->id('extra')))
+        ->toThrow(FortressRegistryConfigurationException::class, FortressRegistryConfigurationException::registeredTooLate('extra')->getMessage());
+});
 
-    public function test_set_and_get_current_fortress(): void
-    {
-        $manager = app('guardian');
-        $fortress = Fortress::make()->id('secondary');
+test('get current or default fortress falls back to the default', function () {
+    $manager = app('guardian');
+    // The provider starts each manager on the default one.
+    $manager->setCurrentFortress(null);
 
-        $manager->setCurrentFortress($fortress);
+    expect($manager->getCurrentOrDefaultFortress())->toBe($manager->getDefaultFortress());
+});
 
-        $this->assertSame($fortress, $manager->getCurrentFortress());
-        $this->assertSame($fortress, $manager->getCurrentOrDefaultFortress());
-    }
+test('boot current fortress dispatches serving guardian', function () {
+    Event::fake([ServingGuardian::class]);
 
-    public function test_reset_current_fortress_clears_it(): void
-    {
-        $manager = app('guardian');
-        $manager->setCurrentFortress(Fortress::make()->id('secondary'));
+    app('guardian')->bootCurrentFortress();
 
-        $manager->resetCurrentFortress();
+    Event::assertDispatched(ServingGuardian::class, fn (ServingGuardian $event): bool => $event->fortress === app('guardian')->getCurrentOrDefaultFortress());
+});
 
-        $this->assertNull($manager->getCurrentFortress());
-    }
+test('boot current fortress only boots once', function () {
+    $manager = app('guardian');
 
-    public function test_reset_clears_fortress_and_domain(): void
-    {
-        $manager = app('guardian');
-        $manager->setCurrentFortress(Fortress::make()->id('secondary'));
-        $manager->setCurrentDomain('example.test');
+    $manager->bootCurrentFortress();
 
-        $manager->reset();
+    Event::fake([ServingGuardian::class]);
 
-        $this->assertNull($manager->getCurrentFortress());
-        $this->assertNull($manager->getCurrentDomain());
-    }
+    $manager->bootCurrentFortress();
 
-    public function test_get_current_domain_returns_the_explicitly_set_domain(): void
-    {
-        $manager = app('guardian');
-        $manager->setCurrentDomain('example.test');
+    Event::assertNotDispatched(ServingGuardian::class);
+});
 
-        $this->assertSame('example.test', $manager->getCurrentDomain());
-    }
-
-    public function test_get_current_domain_returns_the_testing_domain_when_running_tests(): void
-    {
-        $this->assertSame('fallback.test', app('guardian')->getCurrentDomain('fallback.test'));
-    }
-
-    public function test_boot_current_fortress_dispatches_lifecycle_events(): void
-    {
-        Event::fake([FortressBootStarting::class, FortressBootCompleted::class]);
-
-        app('guardian')->bootCurrentFortress();
-
-        Event::assertDispatched(FortressBootStarting::class);
-        Event::assertDispatched(FortressBootCompleted::class);
-        Event::assertNotDispatched(FortressBootFailed::class);
-    }
-
-    public function test_boot_current_fortress_only_boots_once(): void
-    {
-        $manager = app('guardian');
-
-        $manager->bootCurrentFortress();
-
-        Event::fake([FortressBootStarting::class]);
-
-        $manager->bootCurrentFortress();
-
-        Event::assertNotDispatched(FortressBootStarting::class);
-    }
-
-    public function test_serving_registers_a_listener_for_the_serving_guardian_event(): void
-    {
-        $called = false;
-        app('guardian')->serving(function () use (&$called) {
-            $called = true;
-        });
-
-        event(new ServingGuardian);
-
-        $this->assertTrue($called);
-    }
-
-    public function test_respond_to_auth_flow_resolves_the_correct_response_for_each_result(): void
-    {
-        $manager = app('guardian');
-
-        $manager->authenticationStep('terms', AcceptTermsStep::class);
-
-        $this->assertInstanceOf(LoginResponse::class, $manager->respondToAuthenticationFlow(AuthenticationFlowResult::authenticated(), LoginResponse::class));
-        $this->assertInstanceOf(AcceptTermsResponse::class, $manager->respondToAuthenticationFlow(AuthenticationFlowResult::pending('terms'), LoginResponse::class));
-    }
-
-    public function test_calls_are_forwarded_to_the_current_fortress(): void
-    {
-        $this->assertSame('default', app('guardian')->getId());
-    }
-
-    public function test_manager_is_resolved_as_a_scoped_singleton(): void
-    {
-        $this->assertSame(app('guardian'), app('guardian'));
-        $this->assertInstanceOf(GuardianManager::class, app('guardian'));
-    }
-
-    public function test_guardian_helper_returns_the_guardian_manager_singleton(): void
-    {
-        $this->assertInstanceOf(GuardianManager::class, guardian());
-        $this->assertSame(guardian(), guardian());
-        $this->assertSame(app('guardian'), guardian());
-    }
-
-    public function test_loading_the_helpers_again_keeps_the_function_of_the_application(): void
-    {
-        // An application, or another package, may declare guardian() first: the file must not redeclare it.
-        require dirname(__DIR__, 2).'/src/helpers.php';
-
-        $this->assertSame(app('guardian'), guardian());
-    }
-
-    public function test_boot_current_fortress_dispatches_failed_event_and_rethrows(): void
-    {
-        app('guardian')->setCurrentFortress(
-            Fortress::make()->basic('broken')->bootUsing(fn () => throw new RuntimeException('the boot failed'))
-        );
-
-        Event::fake([FortressBootFailed::class]);
-
-        try {
-            app('guardian')->bootCurrentFortress();
-            $this->fail('Expected the boot to throw.');
-        } catch (RuntimeException $exception) {
-            $this->assertSame('the boot failed', $exception->getMessage());
+test('a fortress whose serving listener throws boots again on the next call', function () {
+    $manager = app('guardian');
+    $calls = 0;
+    Event::listen(ServingGuardian::class, function () use (&$calls): void {
+        if (++$calls === 1) {
+            throw new RuntimeException('Not ready yet.');
         }
+    });
 
-        Event::assertDispatched(FortressBootFailed::class);
+    expect(fn () => $manager->bootCurrentFortress())->toThrow(RuntimeException::class, 'Not ready yet.');
+
+    $manager->bootCurrentFortress();
+    $manager->bootCurrentFortress();
+
+    expect($calls)->toBe(2);
+});
+
+test('a callback runs as another fortress and the booted one comes back as it was', function () {
+    $manager = app('guardian');
+    $manager->bootCurrentFortress();
+    $previous = $manager->getCurrentFortress();
+    $other = Fortress::make()->id('other');
+
+    expect($manager->withCurrentFortress($other, fn () => $manager->getCurrentFortress()->getId()))->toBe('other');
+    expect($manager->getCurrentFortress())->toBe($previous);
+
+    Event::fake([ServingGuardian::class]);
+    $manager->bootCurrentFortress();
+
+    Event::assertNotDispatched(ServingGuardian::class);
+});
+
+test('serving registers a listener for the serving guardian event', function () {
+    $called = false;
+    app('guardian')->serving(function () use (&$called): void {
+        $called = true;
+    });
+
+    event(new ServingGuardian(app('guardian')->getDefaultFortress()));
+
+    expect($called)->toBeTrue();
+});
+
+test('calls are forwarded to the current fortress', function () {
+    expect(app('guardian')->getId())->toBe('default');
+});
+
+test('configuration methods are not forwarded', function () {
+    expect(fn () => app('guardian')->layout('custom'))
+        ->toThrow(FacadeConfigurationException::class, FacadeConfigurationException::configurationMethodCalled('layout')->getMessage());
+});
+
+test('loading the helpers again keeps the function of the application', function () {
+    // An application, or another package, may declare guardian() first: the file must not redeclare it.
+    require dirname(__DIR__, 2).'/src/helpers.php';
+
+    expect(guardian())->toBe(app('guardian'));
+});
+
+test('setting the same fortress again does not serve it twice', function () {
+    $manager = app('guardian');
+
+    $manager->bootCurrentFortress();
+
+    Event::fake([ServingGuardian::class]);
+
+    $manager->setCurrentFortress($manager->getCurrentOrDefaultFortress());
+    $manager->bootCurrentFortress();
+
+    Event::assertNotDispatched(ServingGuardian::class);
+});
+
+test('a serving listener booting the fortress again is not served twice', function () {
+    $manager = app('guardian');
+    $calls = 0;
+    Event::listen(ServingGuardian::class, function () use ($manager, &$calls): void {
+        if (++$calls === 1) {
+            $manager->bootCurrentFortress();
+        }
+    });
+
+    $manager->bootCurrentFortress();
+
+    expect($calls)->toBe(1);
+});
+
+test('the previous fortress comes back when the callback throws', function () {
+    $manager = app('guardian');
+    $previous = $manager->getCurrentFortress();
+
+    expect(fn () => $manager->withCurrentFortress(Fortress::make()->id('other'), fn () => throw new RuntimeException('Failed.')))
+        ->toThrow(RuntimeException::class, 'Failed.');
+    expect($manager->getCurrentFortress())->toBe($previous);
+});
+
+test('a fortress not booted before the callback is still served after it', function () {
+    Event::fake([ServingGuardian::class]);
+    $manager = app('guardian');
+
+    $manager->withCurrentFortress(Fortress::make()->id('other'), fn () => $manager->bootCurrentFortress());
+    $manager->bootCurrentFortress();
+
+    Event::assertDispatchedTimes(ServingGuardian::class, 2);
+    Event::assertDispatched(ServingGuardian::class, fn (ServingGuardian $event): bool => $event->fortress === $manager->getDefaultFortress());
+});
+
+test('pages of a front-end that is not one fail', function () {
+    expect(fn () => app('guardian')->registerPages('vue', []))->toThrow(ValueError::class);
+});
+
+test('component names given with the pages of livewire are ignored', function () {
+    app('guardian')->registerPages(Framework::Livewire, ['ping' => AcmeLogin::class], ['ping' => 'Ping']);
+
+    expect(app(FrameworkResolver::class)->adapter(Framework::Livewire)->findPageFor(AcmeLogin::class))->toBe('ping');
+});
+
+test('a macro of the manager wins over a configuration method of the fortress', function () {
+    GuardianManager::macro('layout', fn (): string => 'manager');
+
+    try {
+        expect(app('guardian')->layout())->toBe('manager');
+    } finally {
+        // Macros are static: the next tests would get it too.
+        GuardianManager::flushMacros();
     }
-}
+});

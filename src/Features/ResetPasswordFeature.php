@@ -7,11 +7,6 @@ use Datalogix\Guardian\Http\Responses\ResetPasswordResponse;
 
 class ResetPasswordFeature extends Feature
 {
-    protected function defaultRouteAction()
-    {
-        return $this->resolveComponent('reset-password');
-    }
-
     protected function defaultRouteSlug(): string
     {
         return 'reset-password';
@@ -32,7 +27,7 @@ class ResetPasswordFeature extends Feature
         return 5;
     }
 
-    protected function pageName(): string
+    protected function page(): string
     {
         return 'reset-password';
     }

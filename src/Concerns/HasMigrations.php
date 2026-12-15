@@ -7,28 +7,36 @@ use Closure;
 trait HasMigrations
 {
     /**
-     * @var array<string, Closure|null>|null
+     * @var array<string, Closure|null>
      */
-    protected ?array $migrations = null;
+    protected array $migrations = [];
 
     /**
-     * @return array<string, Closure>
-     */
-    protected function coreMigrations(): array
-    {
-        return [];
-    }
-
-    /**
-     * Loaded while `$when` (given the fortress) is true for a fortress, so an application only gets the
-     * tables and columns of the features it uses; all of them on rolling back.
+     * Loaded while `$when` is true for a fortress, so an application only gets the tables and columns of the features
+     * it uses; all of them for `migrate:rollback`, `migrate:reset` and `migrate:status`.
+     *
+     * @param  (Closure(static): bool)|null  $when
      */
     public function migration(string $path, ?Closure $when = null): static
     {
-        $this->migrations ??= $this->coreMigrations();
-        $this->migrations[$path] = $when;
+        $this->migrations[static::migrationPath($path)] = $when;
 
         return $this;
+    }
+
+    public function withoutMigration(string $path): static
+    {
+        unset($this->migrations[static::migrationPath($path)]);
+
+        return $this;
+    }
+
+    /**
+     * The real path, so `__DIR__.'/../...'` and the `__FILE__` of the migration name the same one.
+     */
+    public static function migrationPath(string $path): string
+    {
+        return realpath($path) ?: $path;
     }
 
     /**
@@ -38,7 +46,7 @@ trait HasMigrations
     {
         $migrations = [];
 
-        foreach ($this->migrations ??= $this->coreMigrations() as $path => $when) {
+        foreach ($this->migrations as $path => $when) {
             $migrations[$path] = $when === null || (bool) $when($this);
         }
 

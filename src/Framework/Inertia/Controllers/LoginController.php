@@ -13,24 +13,30 @@ class LoginController extends PageController
         return 'login';
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     protected function props(Request $request): array
     {
         return [
-            'identifier' => $this->identifier(),
-            'forgotPasswordUrl' => Guardian::forgotPasswordUrl(),
-            'signUpUrl' => Guardian::signUpUrl(),
+            'identifierField' => $this->identifierField(),
+            'forgotPasswordUrl' => Guardian::getForgotPasswordUrl(),
+            'registerUrl' => Guardian::getRegisterUrl(),
         ];
     }
 
+    /**
+     * @return mixed
+     */
     public function submit(Request $request)
     {
         $action = app(LoginAction::class);
-        $data = $request->validate($action::rules());
+        $data = $request->validate($action::rules(), [], $action::validationAttributes());
 
         $result = $action($data, $request->boolean('remember'));
 
         return $this->respond(
-            Guardian::respondToAuthenticationFlow($result, Guardian::getLoginFeature()->getResponse()),
+            $result->toResponse($this->feature()->getResponse()),
             $request,
         );
     }

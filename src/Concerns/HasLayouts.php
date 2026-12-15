@@ -8,36 +8,59 @@ trait HasLayouts
 {
     protected ?string $layout = null;
 
-    protected ?string $signedInLayout = null;
+    protected ?string $authenticatedLayout = null;
 
+    /**
+     * @var array<string, string>
+     */
     protected array $layoutsForPage = [];
 
-    public function layout(string|BackedEnum $layout): static
+    /**
+     * `null` keeps the one set before; `withoutLayout()` removes it.
+     */
+    public function layout(string|BackedEnum|null $layout): static
     {
-        $this->layout = $this->layoutName($layout);
+        $this->layout = $layout === null ? $this->layout : $this->layoutName($layout);
+
+        return $this;
+    }
+
+    public function withoutLayout(): static
+    {
+        $this->layout = null;
 
         return $this;
     }
 
     /**
-     * For the pages of a signed-in user, those whose feature says so, like the layout of the application,
-     * with its menu: signing in keeps the layout of `layout()`.
+     * For the pages of a logged-in user whose feature says so (`usesAuthenticatedLayout()`), like the layout of the
+     * application, with its menu. Shown during login, such a page keeps its `layoutForPage()` or `layout()`. `null`
+     * keeps the one set before; `withoutAuthenticatedLayout()` removes it.
      */
-    public function signedInLayout(string|BackedEnum $layout): static
+    public function authenticatedLayout(string|BackedEnum|null $layout): static
     {
-        $this->signedInLayout = $this->layoutName($layout);
+        $this->authenticatedLayout = $layout === null ? $this->authenticatedLayout : $this->layoutName($layout);
 
         return $this;
     }
 
-    public function getSignedInLayout(): ?string
+    public function withoutAuthenticatedLayout(): static
     {
-        return $this->signedInLayout;
+        $this->authenticatedLayout = null;
+
+        return $this;
     }
 
-    public function layoutForPage(string $page, string|BackedEnum|null $layout = null): static
+    public function layoutForPage(string $page, string|BackedEnum $layout): static
     {
-        $this->layoutsForPage[$page] = $layout === null ? null : $this->layoutName($layout);
+        $this->layoutsForPage[$page] = $this->layoutName($layout);
+
+        return $this;
+    }
+
+    public function withoutLayoutForPage(string $page): static
+    {
+        unset($this->layoutsForPage[$page]);
 
         return $this;
     }
@@ -48,30 +71,24 @@ trait HasLayouts
     }
 
     /**
-     * `$signedIn` false for a page of a signed-in user shown while signing in, like a setup an authentication
+     * `$isAuthenticated` false for a page of a logged-in user shown while logging in, like a setup an authentication
      * step requires.
      */
-    public function getLayoutForPage(string $page, bool $signedIn = true): ?string
+    public function getLayoutForPage(string $page, bool $isAuthenticated = true): ?string
     {
-        $signedInLayout = $signedIn && $this->usesSignedInLayout($page) ? $this->signedInLayout : null;
+        $authenticatedLayout = $isAuthenticated && $this->usesAuthenticatedLayout($page) ? $this->authenticatedLayout : null;
 
-        return $this->layoutsForPage[$page] ?? $signedInLayout ?? $this->getLayout();
+        return $this->layoutsForPage[$page] ?? $authenticatedLayout ?? $this->getLayout();
     }
 
     public function hasLayouts(): bool
     {
-        return $this->layout !== null || $this->signedInLayout !== null || array_filter($this->layoutsForPage) !== [];
+        return $this->layout !== null || $this->authenticatedLayout !== null || $this->layoutsForPage !== [];
     }
 
-    public function usesSignedInLayout(string $page): bool
+    public function usesAuthenticatedLayout(string $page): bool
     {
-        foreach ($this->getFeatures() as $feature) {
-            if ($feature->getPageName() === $page) {
-                return $feature->usesSignedInLayout();
-            }
-        }
-
-        return false;
+        return $this->findFeatureByPage($page)?->usesAuthenticatedLayout() ?? false;
     }
 
     protected function layoutName(string|BackedEnum $layout): string

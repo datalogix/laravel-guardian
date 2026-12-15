@@ -4,7 +4,7 @@ namespace Datalogix\Guardian\Concerns;
 
 use Datalogix\Guardian\Contracts\AccountEventType;
 use Datalogix\Guardian\Events\AccountEventRecorded;
-use Datalogix\Guardian\Support\RequestOrigin;
+use Datalogix\Guardian\Support\Requests\RequestOrigin;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -17,10 +17,10 @@ trait HasAccountEvents
      *
      * @param  array<string, mixed>  $details  Like the `method`, `provider`, `count` or `notes`.
      * @param  string|null  $mailTo  Another address than the user's to tell, like an address the user no longer has.
-     * @param  bool  $tellUser  False to only keep it: the user is not told, even of a security event.
+     * @param  bool  $notifyUser  False to only keep it: the user is not told, even of a security event.
      */
-    public function recordAccountEvent(Model $user, AccountEventType $event, array $details = [], ?string $mailTo = null, bool $tellUser = true): void
+    public function recordAccountEvent(Model $user, AccountEventType $type, array $details = [], ?string $mailTo = null, bool $notifyUser = true): void
     {
-        event(new AccountEventRecorded($this, $user, $event, $details, RequestOrigin::ip(), RequestOrigin::userAgent(), now(), $mailTo, $tellUser));
+        event(new AccountEventRecorded($this, $user, $type, $details, RequestOrigin::ip(), RequestOrigin::userAgent(), now()->toImmutable(), $mailTo, $notifyUser));
     }
 }

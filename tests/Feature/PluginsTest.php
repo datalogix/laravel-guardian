@@ -2,126 +2,162 @@
 
 namespace Datalogix\Guardian\Tests\Feature;
 
-use Datalogix\Guardian\Exceptions\PluginException;
+use Datalogix\Guardian\Contracts\Plugin;
+use Datalogix\Guardian\Exceptions\PluginConfigurationException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\FortressRegistry;
 use Datalogix\Guardian\Guardian;
 use Datalogix\Guardian\GuardianManager;
+use Datalogix\Guardian\Tests\Fixtures\Plugins\ConfigurablePlugin;
 use Datalogix\Guardian\Tests\Fixtures\Plugins\ExtendedRecordingPlugin;
 use Datalogix\Guardian\Tests\Fixtures\Plugins\RecordingPlugin;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\Tests\Fixtures\Plugins\VariadicPlugin;
 use Illuminate\Contracts\Config\Repository;
-use RuntimeException;
 
-class PluginsTest extends TestCase
-{
-    protected function tearDown(): void
-    {
-        Fortress::flushMacros();
-        GuardianManager::flushMacros();
+afterEach(function () {
+    Fortress::flushMacros();
+    GuardianManager::flushMacros();
+});
 
-        parent::tearDown();
-    }
+test('make passes named arguments and resolves services from the container', function () {
+    $plugin = RecordingPlugin::make(option: 'value');
 
-    public function test_make_passes_named_arguments_and_resolves_services_from_the_container(): void
-    {
-        $plugin = RecordingPlugin::make(option: 'value');
+    expect($plugin->option)->toBe('value');
+    expect($plugin->getId())->toBe('recording');
+    expect($plugin->config)->toBeInstanceOf(Repository::class);
+});
 
-        $this->assertSame('value', $plugin->option);
-        $this->assertSame('recording', $plugin->getId());
-        $this->assertInstanceOf(Repository::class, $plugin->config);
-    }
+test('make refuses positional arguments the container would drop', function () {
+    expect(fn (): RecordingPlugin => RecordingPlugin::make('value'))
+        ->toThrow(PluginConfigurationException::class, PluginConfigurationException::positionalArguments(RecordingPlugin::class)->getMessage());
+});
 
-    public function test_plugins_are_found_by_id_and_by_class(): void
-    {
-        $plugin = RecordingPlugin::make();
-        $fortress = Fortress::make()->id('app')->plugins([$plugin]);
+test('the options of make go to configure once the plugin is added', function () {
+    $plugin = ConfigurablePlugin::make(trial: true, pageRouteSlug: 'pong');
 
-        $this->assertSame($plugin, $fortress->getPlugin('recording'));
-        $this->assertSame($plugin, $fortress->getPlugin(RecordingPlugin::class));
-        $this->assertTrue($fortress->hasPlugin(RecordingPlugin::class));
-        $this->assertFalse($fortress->hasPlugin('missing'));
-        $this->assertSame(['recording' => $plugin], $fortress->getPlugins());
-    }
+    expect($plugin->trial)->toBeFalse();
+    expect($plugin->config)->toBeInstanceOf(Repository::class);
 
-    public function test_a_subclass_counts_as_the_plugin_it_extends(): void
-    {
-        $plugin = ExtendedRecordingPlugin::make();
-        $fortress = Fortress::make()->id('app')->plugin($plugin);
+    $fortress = Fortress::make()->id('app')->plugin($plugin);
 
-        $this->assertSame($plugin, $fortress->getPlugin(RecordingPlugin::class));
-    }
+    expect($plugin->steps)->toBe(['setUp', 'configure']);
+    expect($plugin->trial)->toBeTrue();
+    expect($plugin->getFortress())->toBe($fortress);
+    expect($plugin->getPingFeature()->isEnabled())->toBeTrue();
+    expect($plugin->getPingFeature()->getRouteSlug())->toBe('/pong');
+});
 
-    public function test_two_plugins_with_the_same_id_fail(): void
-    {
-        $this->expectException(PluginException::class);
-        $this->expectExceptionMessage(PluginException::duplicate('recording')->getMessage());
+test('without options configure is not called', function () {
+    $plugin = ConfigurablePlugin::make();
+    Fortress::make()->id('app')->plugin($plugin);
 
-        Fortress::make()->id('app')->plugins([RecordingPlugin::make(), ExtendedRecordingPlugin::make()]);
-    }
+    expect($plugin->steps)->toBe(['setUp']);
+    expect($plugin->getPingFeature()->isEnabled())->toBeFalse();
+});
 
-    public function test_a_missing_plugin_fails(): void
-    {
-        $this->expectException(PluginException::class);
-        $this->expectExceptionMessage(PluginException::notRegistered('app', RecordingPlugin::class)->getMessage());
+test('a page is turned off whatever else its options give', function () {
+    $plugin = ConfigurablePlugin::make(page: true);
+    Fortress::make()->id('app')->plugin($plugin);
 
-        Fortress::make()->id('app')->getPlugin(RecordingPlugin::class);
-    }
+    expect($plugin->getPingFeature()->isEnabled())->toBeTrue();
 
-    public function test_plugins_register_when_added_and_validate_with_the_registry(): void
-    {
-        $plugin = RecordingPlugin::make();
-        $registry = new FortressRegistry;
-        $fortress = Fortress::make()->basic()->plugin($plugin);
+    $plugin->configure(page: false, pageRouteSlug: 'pong');
 
-        $this->assertSame([['register', 'default']], $plugin->calls);
+    expect($plugin->getPingFeature()->isEnabled())->toBeFalse();
 
-        $registry->register($fortress);
-        $registry->validate();
+    $plugin->configure(trial: true);
 
-        $this->assertSame([['register', 'default'], ['validate', 'default']], $plugin->calls);
-    }
+    expect($plugin->getPingFeature()->isEnabled())->toBeFalse();
+});
 
-    public function test_plugins_boot_before_the_callbacks_of_the_fortress(): void
-    {
-        $plugin = RecordingPlugin::make();
-        $fortress = Fortress::make()->id('app')->plugin($plugin)
-            ->bootUsing(fn () => $plugin->calls[] = ['callback', 'app']);
+test('make refuses an option neither the constructor nor configure takes', function () {
+    expect(fn (): ConfigurablePlugin => ConfigurablePlugin::make(trail: true))
+        ->toThrow(PluginConfigurationException::class, PluginConfigurationException::unknownOptions(ConfigurablePlugin::class, ['trail'])->getMessage());
+    expect(fn (): RecordingPlugin => RecordingPlugin::make(trial: true))
+        ->toThrow(PluginConfigurationException::class, PluginConfigurationException::unknownOptions(RecordingPlugin::class, ['trial'])->getMessage());
+});
 
-        $fortress->boot();
+test('a variadic configure takes any option', function () {
+    $plugin = VariadicPlugin::make(anything: 1);
+    Fortress::make()->id('app')->plugin($plugin);
 
-        $this->assertSame([['register', 'app'], ['boot', 'app'], ['callback', 'app']], $plugin->calls);
-    }
+    expect($plugin->configured)->toBe(['anything' => 1]);
+});
 
-    public function test_get_returns_the_plugin_of_the_current_fortress(): void
-    {
-        $default = RecordingPlugin::make();
-        $other = RecordingPlugin::make();
+test('a plugin is enabled in the fortresses that have it on', function () {
+    $off = Fortress::make()->id('off')->plugin(ConfigurablePlugin::make());
+    $on = Fortress::make()->id('on')->plugin(ConfigurablePlugin::make(page: true));
+    $without = Fortress::make()->id('without');
 
-        Guardian::getDefaultFortress()->plugin($default);
-        Guardian::registerFortress($fortress = Fortress::make()->id('other')->plugin($other));
+    expect(ConfigurablePlugin::tryFor($on))->toBe($on->getPlugin(ConfigurablePlugin::class));
+    expect(ConfigurablePlugin::tryFor($without))->toBeNull();
+    expect(ConfigurablePlugin::enabledFor($on))->toBeTrue();
+    expect(ConfigurablePlugin::enabledFor($off))->toBeFalse();
+    expect(ConfigurablePlugin::enabledFor($without))->toBeFalse();
+    expect(RecordingPlugin::enabledFor(Fortress::make()->id('recording')->plugin(RecordingPlugin::make())))->toBeTrue();
+});
 
-        $this->assertSame($default, RecordingPlugin::get());
+test('a plugin is enabled anywhere when a fortress registered has it on', function () {
+    expect(ConfigurablePlugin::enabledAnywhere())->toBeFalse();
 
-        Guardian::setCurrentFortress($fortress);
+    $this->app->instance(FortressRegistry::class, $registry = new FortressRegistry);
+    $registry->register(Fortress::make()->id('off')->plugin(ConfigurablePlugin::make()));
 
-        $this->assertSame($other, RecordingPlugin::get());
-    }
+    expect(ConfigurablePlugin::enabledAnywhere())->toBeFalse();
 
-    public function test_the_fortress_and_the_manager_are_macroable(): void
-    {
-        Fortress::macro('greeting', fn () => "fortress {$this->getId()}");
-        GuardianManager::macro('shout', fn (string $text) => strtoupper($text));
+    $registry->register(Fortress::make()->id('on')->path('on')->plugin(ConfigurablePlugin::make(page: true)));
 
-        $this->assertSame('fortress default', Guardian::greeting());
-        $this->assertSame('HELLO', Guardian::shout('hello'));
-    }
+    expect(ConfigurablePlugin::enabledAnywhere())->toBeTrue();
+});
 
-    public function test_a_macro_of_the_manager_wins_over_the_fortress(): void
-    {
-        Fortress::macro('name', fn () => throw new RuntimeException('forwarded'));
-        GuardianManager::macro('name', fn () => 'manager');
+test('plugins are found by id and by class', function () {
+    $plugin = RecordingPlugin::make();
+    $fortress = Fortress::make()->id('app')->plugins([$plugin]);
 
-        $this->assertSame('manager', Guardian::name());
-    }
-}
+    expect($fortress->getPlugin('recording'))->toBe($plugin);
+    expect($fortress->getPlugin(RecordingPlugin::class))->toBe($plugin);
+    expect($fortress->hasPlugin(RecordingPlugin::class))->toBeTrue();
+    expect($fortress->hasPlugin('missing'))->toBeFalse();
+    expect($fortress->getPlugins())->toBe(['recording' => $plugin]);
+});
+
+test('a subclass counts as the plugin it extends', function () {
+    $plugin = ExtendedRecordingPlugin::make();
+    $fortress = Fortress::make()->id('app')->plugin($plugin);
+
+    expect($fortress->getPlugin(RecordingPlugin::class))->toBe($plugin);
+});
+
+test('two plugins with the same id fail', function () {
+    $second = ExtendedRecordingPlugin::make();
+
+    expect(fn (): Fortress => Fortress::make()->id('app')->plugins([RecordingPlugin::make(), $second]))
+        ->toThrow(PluginConfigurationException::class, PluginConfigurationException::duplicate('app', 'recording')->getMessage());
+    expect($second->calls)->toBe([]);
+});
+
+test('a missing plugin fails', function () {
+    expect(fn (): Plugin => Fortress::make()->id('app')->getPlugin(RecordingPlugin::class))
+        ->toThrow(PluginConfigurationException::class, PluginConfigurationException::unknown('app', RecordingPlugin::class)->getMessage());
+});
+
+test('plugins register when added and validate with the registry', function () {
+    $plugin = RecordingPlugin::make();
+    $registry = new FortressRegistry;
+    $fortress = Fortress::make()->basic()->plugin($plugin);
+
+    expect($plugin->calls)->toBe([['register', 'default']]);
+
+    $registry->register($fortress);
+    $registry->validate();
+
+    expect($plugin->calls)->toBe([['register', 'default'], ['validate', 'default']]);
+});
+
+test('the fortress and the manager are macroable', function () {
+    Fortress::macro('greeting', fn (): string => "fortress {$this->getId()}");
+    GuardianManager::macro('shout', fn (string $text): string => strtoupper($text));
+
+    expect(Guardian::greeting())->toBe('fortress default');
+    expect(Guardian::shout('hello'))->toBe('HELLO');
+});

@@ -2,92 +2,134 @@
 
 namespace Datalogix\Guardian\Tests\Unit\Support;
 
-use Datalogix\Guardian\Support\UserAttributes;
+use Datalogix\Guardian\Support\Database\UserAttributes;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Notifications\Notifiable;
-use PHPUnit\Framework\TestCase;
 
-class UserAttributesTest extends TestCase
-{
-    public function test_it_reads_columns_and_accessors_but_not_missing_columns(): void
+test('columns and accessors are read but not missing columns', function () {
+    $user = new class extends Model
     {
-        $user = new class extends Model
+        protected function displayName(): Attribute
         {
-            protected function displayName(): Attribute
-            {
-                return Attribute::get(fn () => 'Jane Doe');
-            }
-
-            public function getNicknameAttribute(): string
-            {
-                return 'Jay';
-            }
-        };
-        $user->setRawAttributes(['email' => 'jane@example.com']);
-        $user->exists = true;
-
-        Model::preventAccessingMissingAttributes();
-
-        try {
-            $this->assertSame('jane@example.com', UserAttributes::get($user, 'email'));
-            $this->assertSame('Jane Doe', UserAttributes::get($user, 'display_name'));
-            $this->assertSame('Jay', UserAttributes::get($user, 'nickname'));
-            $this->assertNull(UserAttributes::get($user, 'phone_verified_at'));
-            $this->assertFalse(UserAttributes::has($user, 'phone_verified_at'));
-        } finally {
-            Model::preventAccessingMissingAttributes(false);
+            return Attribute::get(fn (): string => 'Jane Doe');
         }
-    }
 
-    public function test_the_password_column_is_the_one_the_model_names(): void
+        public function getNicknameAttribute(): string
+        {
+            return 'Jay';
+        }
+    };
+    $user->setRawAttributes(['email' => 'jane@example.com']);
+    $user->exists = true;
+
+    Model::preventAccessingMissingAttributes();
+
+    try {
+        expect(UserAttributes::get($user, 'email'))->toBe('jane@example.com')
+            ->and(UserAttributes::get($user, 'display_name'))->toBe('Jane Doe')
+            ->and(UserAttributes::get($user, 'nickname'))->toBe('Jay')
+            ->and(UserAttributes::get($user, 'phone_verified_at'))->toBeNull()
+            ->and(UserAttributes::has($user, 'phone_verified_at'))->toBeFalse();
+    } finally {
+        Model::preventAccessingMissingAttributes(false);
+    }
+});
+
+test('the password column is the one the model names', function () {
+    $user = new class extends User
     {
-        $user = new class extends User
-        {
-            protected $authPasswordName = 'secret_hash';
-        };
+        protected $authPasswordName = 'secret_hash';
+    };
 
-        $this->assertSame('secret_hash', UserAttributes::passwordColumn($user));
-        $this->assertSame('password', UserAttributes::passwordColumn(User::class));
-    }
+    expect(UserAttributes::passwordColumn($user))->toBe('secret_hash')
+        ->and(UserAttributes::passwordColumn(User::class))->toBe('password');
+});
 
-    public function test_a_user_can_receive_mail_only_when_it_is_notifiable_and_has_an_address(): void
+test('the password column of a model that names none is password', function () {
+    expect(UserAttributes::passwordColumn(new class extends Model {}))->toBe('password');
+});
+
+test('a user can receive mail only when it is notifiable and has an address', function () {
+    $plain = new class extends Model {};
+    $plain->setRawAttributes(['email' => 'jane@example.com']);
+
+    $withoutEmail = new class extends Model
     {
-        $plain = new class extends Model {};
-        $plain->setRawAttributes(['email' => 'jane@example.com']);
+        use Notifiable;
+    };
 
-        $withoutEmail = new class extends Model
+    $emptyEmail = new class extends Model
+    {
+        use Notifiable;
+    };
+    $emptyEmail->setRawAttributes(['email' => null]);
+
+    $withEmail = new class extends Model
+    {
+        use Notifiable;
+    };
+    $withEmail->setRawAttributes(['email' => 'jane@example.com']);
+
+    $routed = new class extends Model
+    {
+        use Notifiable;
+
+        public function routeNotificationForMail(): string
         {
-            use Notifiable;
-        };
+            return 'jane@example.com';
+        }
+    };
 
-        $emptyEmail = new class extends Model
+    $routedNowhere = new class extends Model
+    {
+        use Notifiable;
+
+        public function routeNotificationForMail(): string
         {
-            use Notifiable;
-        };
-        $emptyEmail->setRawAttributes(['email' => null]);
+            return '';
+        }
+    };
+    $routedNowhere->setRawAttributes(['email' => 'jane@example.com']);
 
-        $withEmail = new class extends Model
-        {
-            use Notifiable;
-        };
-        $withEmail->setRawAttributes(['email' => 'jane@example.com']);
+    expect(UserAttributes::canReceiveMail($plain))->toBeFalse()
+        ->and(UserAttributes::canReceiveMail($withoutEmail))->toBeFalse()
+        ->and(UserAttributes::canReceiveMail($emptyEmail))->toBeFalse()
+        ->and(UserAttributes::canReceiveMail($routedNowhere))->toBeFalse()
+        ->and(UserAttributes::canReceiveMail($routed))->toBeTrue()
+        ->and(UserAttributes::canReceiveMail($withEmail))->toBeTrue();
+});
 
-        $routed = new class extends Model
-        {
-            use Notifiable;
+test('a strict user without an email column cannot receive mail', function () {
+    $user = new class extends Model
+    {
+        use Notifiable;
+    };
+    $user->setRawAttributes(['id' => 1]);
+    $user->exists = true;
 
-            public function routeNotificationForMail(): string
-            {
-                return 'jane@example.com';
-            }
-        };
+    Model::preventAccessingMissingAttributes();
 
-        $this->assertFalse(UserAttributes::canReceiveMail($plain));
-        $this->assertFalse(UserAttributes::canReceiveMail($withoutEmail));
-        $this->assertFalse(UserAttributes::canReceiveMail($emptyEmail));
-        $this->assertTrue(UserAttributes::canReceiveMail($routed));
-        $this->assertTrue(UserAttributes::canReceiveMail($withEmail));
+    try {
+        expect(UserAttributes::canReceiveMail($user))->toBeFalse();
+    } finally {
+        Model::preventAccessingMissingAttributes(false);
     }
-}
+});
+
+test('a user is told apart by its auth identifier, or else its key', function () {
+    $user = new class extends User
+    {
+        public function getAuthIdentifierName(): string
+        {
+            return 'uuid';
+        }
+    };
+    $user->setRawAttributes(['id' => 7, 'uuid' => 'a1b2']);
+    $model = new class extends Model {};
+    $model->setRawAttributes(['id' => 42]);
+
+    expect(UserAttributes::keyOf($user))->toBe('a1b2')
+        ->and(UserAttributes::keyOf($model))->toBe('42');
+});

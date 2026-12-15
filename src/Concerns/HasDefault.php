@@ -6,27 +6,23 @@ use Closure;
 
 trait HasDefault
 {
-    protected bool|Closure|null $isDefault = null;
+    protected bool|Closure|null $defaultCondition = null;
 
-    public function default(bool|Closure $condition = true): static
+    /**
+     * @param  bool|(Closure(static): bool)  $when  Read once, when the fortress is registered.
+     */
+    public function default(bool|Closure $when = true): static
     {
-        $this->isDefault = $condition;
+        $this->defaultCondition = $when;
 
         return $this;
-    }
-
-    public function isDefault(): bool
-    {
-        return (bool) value($this->isDefault);
     }
 
     /**
-     * For presets: what was chosen with default() wins, before or after them.
+     * Without `default()`, the fortress whose id is `default`.
      */
-    protected function defaultUnlessChosen(bool|Closure $condition): static
+    public function isDefault(): bool
     {
-        $this->isDefault ??= $condition;
-
-        return $this;
+        return (bool) value($this->defaultCondition ?? $this->id === 'default', $this);
     }
 }

@@ -2,235 +2,220 @@
 
 namespace Datalogix\Guardian\Actions;
 
-use Datalogix\Guardian\Actions\Contracts\HasValidationRules;
+use Datalogix\Guardian\Actions\Concerns\HasRateLimiter;
+use Datalogix\Guardian\Actions\Concerns\RemapsIdentifierField;
+use Datalogix\Guardian\Actions\Concerns\UsesTimebox;
 use Datalogix\Guardian\Enums\AccountEvent;
 use Datalogix\Guardian\Exceptions\LoginException;
-use Datalogix\Guardian\Exceptions\UnsupportedAuthGuardException;
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\FortressRegistry;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\AuthenticationFlowResult;
-use Datalogix\Guardian\Support\PostAuthenticationFlow;
-use Datalogix\Guardian\Support\UserAttributes;
+use Datalogix\Guardian\Support\Flow\LoginAttempt;
+use Datalogix\Guardian\Support\Flow\PostAuthenticationFlow;
+use Datalogix\Guardian\Support\Flow\PostAuthenticationFlowResult;
+use Datalogix\Guardian\Support\Security\AccountLoginLimiter;
+use Datalogix\Guardian\Support\Security\DummyHash;
 use Illuminate\Auth\Events\Attempting;
 use Illuminate\Auth\Events\Failed;
-use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Events\Validated;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Str;
-use Illuminate\Support\Timebox;
 
-class Login implements HasValidationRules
+class Login
 {
-    public const ACCOUNT_DECAY_SECONDS = 3600;
-
-    use Concerns\HasRateLimiter;
-    use Concerns\RemapsLoginField;
+    use HasRateLimiter;
+    use RemapsIdentifierField;
+    use UsesTimebox;
 
     public function __construct(
         protected PostAuthenticationFlow $postAuthenticationFlow,
+        protected AccountLoginLimiter $accountLoginLimiter,
     ) {}
 
-    public function __invoke(array $data = [], bool $remember = false): AuthenticationFlowResult
+    /**
+     * @param  array<string, mixed>  $data
+     *
+     * @throws LoginException When the password is wrong, the user is kept out, or a limit is reached.
+     */
+    public function __invoke(array $data = [], bool $remember = false): PostAuthenticationFlowResult
     {
-        $maxAttempts = Guardian::getLoginFeature()->getMaxAttempts();
-        $login = (string) Guardian::getIdentifierKey()->normalize($data['login'] ?? '');
-        $throttleKey = $this->throttleKey($login);
+        $fortress = Guardian::getCurrentOrDefaultFortress();
+        $maxAttempts = $fortress->getLoginFeature()->getMaxAttempts();
+        $credentials = $this->remapIdentifierField(['identifier' => $data['identifier'] ?? '', 'password' => $data['password'] ?? ''], $fortress);
+        $identifier = (string) $credentials[$fortress->getIdentifierType()->value];
 
-        $credentials = $this->remapLoginField(['login' => $data['login'] ?? '', 'password' => $data['password'] ?? '']);
+        $this->reserveIpAttempt($maxAttempts);
+        $identifierThrottleKey = $this->reserveIdentifierAttempt($fortress, $credentials, $identifier, $maxAttempts);
 
-        // Per IP whatever the login too: one password tried on many accounts.
+        // Outside the timebox, like the brokers' lookup: it runs for both answers, and the limiter of the account
+        // needs it first.
+        $foundUser = $this->retrieveUser($fortress, $credentials);
+        // Without the IP address: the failures on the account, from wherever they come. Made-up identifiers too.
+        $accountKeys = $this->accountLoginLimiter->keys($fortress, $identifier, $foundUser);
+        $accountHits = $this->accountLoginLimiter->reserve($fortress, $accountKeys);
+
+        event(new Attempting($fortress->getGuard(), $credentials, $remember));
+
+        [$user, $canAccess] = $this->timeboxedAttempt($fortress, $foundUser, $credentials);
+
+        if (! $user) {
+            $this->accountLoginLimiter->recordFailure($fortress, $accountHits, $foundUser);
+
+            throw LoginException::invalid();
+        }
+
+        // Also for a user kept out: their password was right, and the message already says so.
+        $this->accountLoginLimiter->clearFailures($fortress, $accountKeys);
+        $this->clearAttempts($identifierThrottleKey, $maxAttempts);
+        $this->giveBackIpAttempt($maxAttempts);
+
+        if (! $canAccess) {
+            throw LoginException::cannotAccess();
+        }
+
+        if ($user instanceof Model) {
+            foreach ($fortress->getLoginSettings()->passwordVerified as $callback) {
+                $callback($user, (string) ($data['password'] ?? ''), $fortress);
+            }
+        }
+
+        return $this->postAuthenticationFlow->handle(new LoginAttempt($user, $remember), fortress: $fortress);
+    }
+
+    /**
+     * Per IP whatever the identifier: one password tried on many accounts.
+     *
+     * @throws LoginException When the limit is reached.
+     */
+    protected function reserveIpAttempt(int|false|null $maxAttempts): void
+    {
         $this->reserveAttempt(
             $this->throttleKey(),
             $this->ipMaxAttempts($maxAttempts),
-            fn (int $seconds) => throw LoginException::rateLimited($seconds),
+            fn (int $seconds): never => throw LoginException::rateLimited($seconds),
         );
+    }
+
+    /**
+     * Per IP on the identifier. The attempt that starts the lockout records `LockedOut` on the account, if there is
+     * one. Gives back the throttle key, to clear it once the password is right.
+     *
+     * @param  array<string, mixed>  $credentials
+     *
+     * @throws LoginException When the limit is reached.
+     */
+    protected function reserveIdentifierAttempt(Fortress $fortress, array $credentials, string $identifier, int|false|null $maxAttempts): string
+    {
+        $throttleKey = $this->throttleKey($identifier);
 
         $this->reserveAttempt(
             $throttleKey,
             $maxAttempts,
-            function (int $seconds, bool $started) use ($credentials) {
-                if ($started && ($user = $this->retrieveUser($credentials)) instanceof Model) {
-                    Guardian::recordAccountEvent($user, AccountEvent::LockedOut);
+            function (int $seconds, bool $started) use ($credentials, $fortress): never {
+                // After the response, the lookup too: its time would tell apart a made-up identifier, with nothing to
+                // record.
+                if ($started) {
+                    defer(function () use ($credentials, $fortress): void {
+                        if (($user = $this->retrieveUser($fortress, $credentials)) instanceof Model) {
+                            $fortress->recordAccountEvent($user, AccountEvent::LockedOut);
+                        }
+                    }, always: true);
                 }
 
                 throw LoginException::rateLimited($seconds);
             }
         );
 
-        $maxPerAccount = Guardian::getLoginMaxAttemptsPerAccount();
-        // Without the IP address: the failures on the login, wherever they come from. Made-up logins count too, alike.
-        $accountKey = $this->accountThrottleKey(Guardian::getCurrentOrDefaultFortress(), $login);
-        $accountHits = $this->reserveAccountAttempt($accountKey, $maxPerAccount);
-
-        $guardName = Guardian::getGuard();
-
-        event(new Attempting($guardName, $credentials, $remember));
-
-        $user = $this->timeboxedAttempt($credentials, $guardName);
-
-        if (! $user) {
-            $this->recordAccountFailure($accountHits, $maxPerAccount, $credentials);
-
-            throw LoginException::invalid();
-        }
-
-        // The password was right: not a failure on the account, even if the user cannot access.
-        $this->clearRateLimiterIfThrottled($accountKey, $maxPerAccount);
-
-        if ($user instanceof Model && Guardian::cannotAccess($user)) {
-            throw LoginException::cannotAccess();
-        }
-
-        $this->clearRateLimiterIfThrottled($throttleKey, $maxAttempts);
-
-        if ($user instanceof Model) {
-            Guardian::getCurrentOrDefaultFortress()->passwordWasVerified($user, (string) ($data['password'] ?? ''));
-        }
-
-        return $this->postAuthenticationFlow->handle($user, $remember);
+        return $throttleKey;
     }
 
     /**
-     * Counted before the attempt, so concurrent ones cannot all slip under the limit; cleared once the password is right.
+     * Only this attempt is given back, not cleared: logging in to an account of their own would otherwise let anyone
+     * start over on the limit of the IP address. A window that ended meanwhile has nothing to give back: the counter
+     * would go below zero and allow one more attempt.
      */
-    protected function reserveAccountAttempt(string $accountKey, int|false $maxPerAccount): int
+    protected function giveBackIpAttempt(int|false|null $maxAttempts): void
     {
-        if (! $this->shouldThrottle($maxPerAccount)) {
-            return 0;
+        $throttleKey = $this->throttleKey();
+
+        // Read and given back in two steps: a window ending in between leaves it below zero, cleared then.
+        if ($this->shouldThrottle($this->ipMaxAttempts($maxAttempts)) && $this->rateLimiter()->attempts($throttleKey) > 0
+            && $this->rateLimiter()->decrement($throttleKey) < 0) {
+            $this->rateLimiter()->clear($throttleKey);
         }
-
-        $hits = $this->rateLimiter()->hit($accountKey, static::ACCOUNT_DECAY_SECONDS);
-
-        if ($hits > $maxPerAccount) {
-            event(new Lockout(request()));
-
-            throw LoginException::accountPaused($this->rateLimiter()->availableIn($accountKey));
-        }
-
-        return $hits;
     }
 
     /**
-     * Once the password changes, its owner signs in again at once: in every fortress that pauses accounts.
+     * @param  array<string, mixed>  $credentials
+     * @return array{0: ?Authenticatable, 1: bool} The user whose password is right, and whether they may access.
      */
-    public function clearAccountFailures(Model $user): void
+    protected function timeboxedAttempt(Fortress $fortress, ?Authenticatable $user, array $credentials): array
     {
-        foreach (app(FortressRegistry::class)->all() as $fortress) {
-            if ($fortress->getLoginMaxAttemptsPerAccount() === false || ! $this->isUserOf($fortress, $user)) {
-                continue;
+        $guardName = $fortress->getGuard();
+
+        return $this->timeboxed(function ($timebox) use ($fortress, $user, $credentials, $guardName): array {
+            if (! $user instanceof Authenticatable) {
+                DummyHash::run();
             }
 
-            $login = UserAttributes::get($user, $fortress->getIdentifierKey()->value);
-
-            if (filled($login)) {
-                $this->rateLimiter()->clear($this->accountThrottleKey($fortress, (string) $login));
-            }
-        }
-    }
-
-    /**
-     * A user of another model with the same login, an admin with the e-mail of a customer, keeps its own pause.
-     */
-    protected function isUserOf(Fortress $fortress, Model $user): bool
-    {
-        try {
-            return is_a($user, $fortress->authModelClass()) && $fortress->canAccess($user);
-        } catch (UnsupportedAuthGuardException) {
-            return false;
-        }
-    }
-
-    /**
-     * Per model and guard, not per fortress: fortresses signing in the same users share the pause,
-     * or each one would give as many attempts again.
-     */
-    protected function accountThrottleKey(Fortress $fortress, string $login): string
-    {
-        try {
-            $users = $fortress->authModelClass();
-        } catch (UnsupportedAuthGuardException) {
-            $users = $fortress->getId();
-        }
-
-        return sha1(implode('|', [static::class, $users, $fortress->getGuard(), Str::lower((string) $fortress->getIdentifierKey()->normalize($login))]));
-    }
-
-    /**
-     * The failure that reaches the limit pauses the account, and tells its user once.
-     */
-    protected function recordAccountFailure(int $accountHits, int|false $maxPerAccount, array $credentials): void
-    {
-        if (! $this->shouldThrottle($maxPerAccount) || $accountHits !== $maxPerAccount) {
-            return;
-        }
-
-        $user = $this->retrieveUser($credentials);
-
-        event(new Lockout(request()));
-
-        if ($user instanceof Model) {
-            $fortress = Guardian::getCurrentOrDefaultFortress();
-
-            // After the response, like a made-up login, which has nothing to keep: the time would tell them apart.
-            defer(function () use ($fortress, $user, $maxPerAccount) {
-                $fortress->recordAccountEvent($user, AccountEvent::LockedOut, ['account' => true]);
-                $fortress->recordAccountEvent($user, AccountEvent::LoginFailures, ['count' => $maxPerAccount]);
-            }, always: true);
-        }
-    }
-
-    protected function timeboxedAttempt(array $credentials, string $guardName): ?Authenticatable
-    {
-        return app(Timebox::class)->call(function ($timebox) use ($credentials, $guardName) {
-            $user = $this->retrieveUser($credentials);
-
-            if (! $user || ! $this->credentialsAreValid($user, $credentials)) {
+            if (! $user instanceof Authenticatable || ! $this->credentialsAreValid($fortress, $user, $credentials)) {
                 event(new Failed($guardName, $user, $credentials));
 
-                // Only for accounts that exist: anyone could otherwise fill the table with made-up logins.
+                // Only for accounts that exist: anyone could otherwise fill the table with made-up identifiers.
+                // After the response, as its listeners take time only for them.
                 if ($user instanceof Model) {
-                    Guardian::recordAccountEvent($user, AccountEvent::LoginFailed);
+                    defer(fn () => $fortress->recordAccountEvent($user, AccountEvent::LoginFailed), always: true);
                 }
 
-                return null;
+                return [null, false];
             }
 
-            $this->rehashPasswordIfRequired($user, $credentials);
+            $this->rehashPasswordIfRequired($fortress, $user, $credentials);
 
             event(new Validated($guardName, $user));
 
-            $timebox->returnEarly();
+            // A user kept out is answered as late as a wrong password: the time must not tell their password is right.
+            $canAccess = $fortress->canAccess($user);
 
-            return $user;
-        }, config('auth.timebox_duration', 200000));
+            if ($canAccess) {
+                $timebox->returnEarly();
+            }
+
+            return [$user, $canAccess];
+        });
     }
 
+    /**
+     * @return array<string, array<int, mixed>>
+     */
     public static function rules(): array
     {
         return [
-            'login' => Guardian::getIdentifierKey()->rules(),
+            'identifier' => Guardian::getIdentifierType()->rules(),
             'password' => ['required', 'string'],
         ];
     }
 
-    protected function retrieveUser(array $credentials): ?Authenticatable
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    protected function retrieveUser(Fortress $fortress, array $credentials): ?Authenticatable
     {
-        try {
-            return Guardian::authProvider()->retrieveByCredentials($credentials);
-        } catch (UnsupportedAuthGuardException) {
-            return null;
-        }
+        return $fortress->findUserProvider()?->retrieveByCredentials($credentials);
     }
 
-    protected function credentialsAreValid(Authenticatable $user, array $credentials): bool
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    protected function credentialsAreValid(Fortress $fortress, Authenticatable $user, array $credentials): bool
     {
-        return Guardian::authProvider()->validateCredentials($user, $credentials);
+        return $fortress->getUserProvider()->validateCredentials($user, $credentials);
     }
 
-    protected function rehashPasswordIfRequired(Authenticatable $user, array $credentials): void
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    protected function rehashPasswordIfRequired(Fortress $fortress, Authenticatable $user, array $credentials): void
     {
-        Guardian::authProvider()->rehashPasswordIfRequired($user, $credentials);
+        $fortress->getUserProvider()->rehashPasswordIfRequired($user, $credentials);
     }
 }

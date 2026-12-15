@@ -2,35 +2,35 @@
 
 namespace Datalogix\Guardian\Exceptions;
 
-class EmailVerificationConfigurationException extends GuardianException
+class EmailVerificationConfigurationException extends ConfigurationException
 {
-    public static function missingPromptRoute(string $fortressId): static
+    public static function notNotifiable(string $modelClass): self
     {
-        return new static(
-            "The Fortress [{$fortressId}] requires email verification (`isRequired: true`), but its ".
-            'email verification prompt route is disabled (`promptRouteAction: false`). The `verified` '.
-            'middleware would redirect to a route that was never registered. Either enable the prompt route '.
-            'or set `isRequired: false` in the `emailVerification()` configuration.'
+        return new self("The model [{$modelClass}] must use the `Notifiable` trait to receive the verification e-mail.");
+    }
+
+    public static function missingPromptPage(string $fortressId): self
+    {
+        return new self(
+            "The fortress [{$fortressId}] requires e-mail verification (`isRequired: true`) without its prompt page "
+            .'(`promptRouteAction: false`): users with an unverified e-mail would get in, as the requirement has no page '
+            .'to send them to. Turn the prompt on, or pass `isRequired: false`.'
         );
     }
 
-    public static function missingVerifyRoute(string $fortressId): static
+    public static function missingVerifyPage(string $fortressId): self
     {
-        return new static(
-            "The Fortress [{$fortressId}] requires email verification (`isRequired: true`), but its ".
-            'email verification verify route is disabled (`verifyRouteAction: false`). The verification '.
-            'email would link to a route that was never registered. Either enable the verify route '.
-            'or set `isRequired: false` in the `emailVerification()` configuration.'
+        return new self(
+            "The fortress [{$fortressId}] requires e-mail verification (`isRequired: true`) without its verify page "
+            .'(`verifyRouteAction: false`): no verification e-mail could be sent, and its users would be stuck on the prompt.'
         );
     }
 
-    public static function missingVerifyRouteForNewUsers(string $fortressId, string $modelClass): static
+    public static function missingVerifyPageForNewUsers(string $fortressId, string $modelClass): self
     {
-        return new static(
-            "The Fortress [{$fortressId}] creates [{$modelClass}] users, which implement `MustVerifyEmail`, but ".
-            'it has no email verification verify route. Laravel sends every new user the verification email, '.
-            'which would link to a route that was never registered, failing the sign-up. Either enable '.
-            '`emailVerification()` on the fortress or remove `MustVerifyEmail` from the model.'
+        return new self(
+            "The fortress [{$fortressId}] registers [{$modelClass}] users, which implement `MustVerifyEmail`, without "
+            .'the verify page of `emailVerification()`: the verification e-mail Laravel sends them would link to a route that does not exist.'
         );
     }
 }

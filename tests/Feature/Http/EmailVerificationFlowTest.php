@@ -4,74 +4,71 @@ namespace Datalogix\Guardian\Tests\Feature\Http;
 
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Http\Responses\LoginResponse;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Auth\Events\Verified;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 
-class EmailVerificationFlowTest extends TestCase
-{
-    protected function fortresses(): array
-    {
-        return [Fortress::make()->product()->default()];
-    }
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    public function test_prompt_is_shown_to_unverified_users(): void
-    {
-        $user = $this->createUser(['email_verified_at' => null]);
+defineEnvironment(function () {
+    $this->withFortresses(fn (): array => [Fortress::make()->product()->default()]);
+});
 
-        $response = $this->actingAs($user)->get('/email-verification/prompt');
+test('the prompt is shown to unverified users', function () {
+    $user = $this->createUser(['email_verified_at' => null]);
 
-        $response->assertOk();
-    }
+    $this->actingAs($user)->get(Guardian::getEmailVerificationPromptUrl())->assertOk();
+});
 
-    public function test_valid_signed_link_verifies_the_email(): void
-    {
-        Event::fake([Verified::class]);
+test('a valid signed link verifies the email', function () {
+    Event::fake([Verified::class]);
 
-        $user = $this->createUser(['email_verified_at' => null]);
-        $url = Guardian::getVerifyEmailUrl($user);
+    $user = $this->createUser(['email_verified_at' => null]);
+    $url = Guardian::getVerifyEmailUrl($user);
 
-        $response = $this->actingAs($user)->get($url);
+    $response = $this->actingAs($user)->get($url);
 
-        $response->assertRedirect();
-        $this->assertNotNull($user->fresh()->email_verified_at);
-        Event::assertDispatched(Verified::class);
-    }
+    $response->assertRedirect(Guardian::getUrl());
+    expect($user->fresh()->email_verified_at)->not->toBeNull();
+    Event::assertDispatched(Verified::class);
+});
 
-    public function test_invalid_hash_is_rejected(): void
-    {
-        $user = $this->createUser(['email_verified_at' => null]);
-        $url = Guardian::getVerifyEmailUrl($user, ['hash' => sha1('wrong-email')]);
+test('an invalid hash is rejected', function () {
+    $user = $this->createUser(['email_verified_at' => null]);
+    $url = Guardian::getVerifyEmailUrl($user, ['hash' => sha1('wrong-email')]);
 
-        $response = $this->actingAs($user)->get($url);
+    $response = $this->actingAs($user)->get($url);
 
-        $response->assertForbidden();
-        $this->assertNull($user->fresh()->email_verified_at);
-    }
+    $response->assertForbidden();
+    expect($user->fresh()->email_verified_at)->toBeNull();
+});
 
-    public function test_unsigned_link_is_rejected(): void
-    {
-        $user = $this->createUser(['email_verified_at' => null]);
+test('an unsigned link is rejected', function () {
+    $user = $this->createUser(['email_verified_at' => null]);
 
-        $response = $this->actingAs($user)->get("/email-verification/verify/{$user->id}/".sha1($user->email));
+    $response = $this->actingAs($user)->get(Str::before(Guardian::getVerifyEmailUrl($user), '?'));
 
-        $response->assertForbidden();
-    }
+    $response->assertForbidden();
+});
 
-    public function test_it_logs_out_and_redirects_to_login_when_verification_is_required_without_a_prompt_page(): void
-    {
-        // Not registered: the boot-time validation would reject this combination.
-        $fortress = Fortress::make()->basic()->emailVerification(promptRouteAction: false, isRequired: true);
-        Guardian::setCurrentFortress($fortress);
+test('the link of another user is refused', function () {
+    $user = $this->createUser(['email_verified_at' => null]);
+    $other = $this->createUser(['email_verified_at' => null, 'email' => 'other@example.com']);
 
-        $user = $this->createUser(['email_verified_at' => null]);
-        $this->actingAs($user);
+    $this->actingAs($user)->get(Guardian::getVerifyEmailUrl($other))->assertForbidden();
 
-        $response = (new LoginResponse)->toResponse(Request::create('/'));
+    expect($other->fresh()->email_verified_at)->toBeNull()
+        ->and($user->fresh()->email_verified_at)->toBeNull();
+});
 
-        $this->assertFalse(Guardian::isAuthenticated());
-        $this->assertSame(Guardian::getLoginFeature()->getUrl(), $response->getTargetUrl());
-    }
-}
+test('the link of a user already verified does not verify again', function () {
+    Event::fake([Verified::class]);
+
+    $user = $this->createUser(['email_verified_at' => now()->subDay()]);
+    $verifiedAt = $user->email_verified_at;
+
+    $this->actingAs($user)->get(Guardian::getVerifyEmailUrl($user))->assertRedirect();
+
+    Event::assertNotDispatched(Verified::class);
+    expect($user->fresh()->email_verified_at)->toEqual($verifiedAt);
+});

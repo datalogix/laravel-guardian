@@ -8,26 +8,19 @@ use Datalogix\Guardian\Contracts\Prunable;
 trait HasPrunables
 {
     /**
-     * @var array<string, array{0: Prunable|class-string<Prunable>, 1: Closure|null}>|null
+     * @var array<string, array{0: Prunable|class-string<Prunable>, 1: Closure|null}>
      */
-    protected ?array $prunables = null;
+    protected array $prunables = [];
 
     /**
-     * @return array<string, array{0: class-string<Prunable>, 1: Closure}>
-     */
-    protected function corePrunables(): array
-    {
-        return [];
-    }
-
-    /**
-     * Run by `guardian:prune`, which is scheduled daily while `$when` (given the fortress) is true for a fortress.
+     * Run by `guardian:prune` (scheduled daily unless `guardian.prune.schedule` is false) while `$when` is true for a
+     * fortress.
      *
      * @param  Prunable|class-string<Prunable>  $prunable  A class is made through the container.
+     * @param  (Closure(static): bool)|null  $when
      */
     public function prunable(string $name, Prunable|string $prunable, ?Closure $when = null): static
     {
-        $this->prunables ??= $this->corePrunables();
         $this->prunables[$name] = [$prunable, $when];
 
         return $this;
@@ -35,38 +28,26 @@ trait HasPrunables
 
     public function withoutPrunable(string $name): static
     {
-        $this->prunables ??= $this->corePrunables();
-
         unset($this->prunables[$name]);
 
         return $this;
     }
 
     /**
+     * Those this fortress uses: the others may not even have their tables.
+     *
      * @return array<string, Prunable>
      */
     public function getPrunables(): array
     {
         $prunables = [];
 
-        foreach ($this->prunables ??= $this->corePrunables() as $name => [$prunable]) {
-            $prunables[$name] = is_string($prunable) ? app($prunable) : $prunable;
-        }
-
-        return $prunables;
-    }
-
-    /**
-     * Whether something of this fortress needs pruning: the command is scheduled then.
-     */
-    public function hasAnythingToPrune(): bool
-    {
-        foreach ($this->prunables ??= $this->corePrunables() as [, $when]) {
+        foreach ($this->prunables as $name => [$prunable, $when]) {
             if ($when === null || $when($this)) {
-                return true;
+                $prunables[$name] = is_string($prunable) ? app($prunable) : $prunable;
             }
         }
 
-        return false;
+        return $prunables;
     }
 }

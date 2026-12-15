@@ -3,7 +3,6 @@
 namespace Datalogix\Guardian\Framework\Inertia\Controllers;
 
 use Datalogix\Guardian\Actions\ResetPassword as ResetPasswordAction;
-use Datalogix\Guardian\Guardian;
 use Illuminate\Http\Request;
 
 class ResetPasswordController extends PageController
@@ -13,24 +12,30 @@ class ResetPasswordController extends PageController
         return 'reset-password';
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     protected function props(Request $request): array
     {
         return [
-            'identifier' => $this->identifier(),
-            'token' => (string) ($request->route('token') ?? $request->string('token')),
-            'login' => $request->string('login')->toString(),
+            'identifierField' => $this->identifierField(),
+            'token' => $request->route('token') ?? $request->string('token')->toString(),
+            'identifier' => $request->string('identifier')->toString(),
         ];
     }
 
+    /**
+     * @return mixed
+     */
     public function submit(Request $request)
     {
         $action = app(ResetPasswordAction::class);
-        $data = $request->validate($action::rules());
+        $data = $request->validate($action::rules(), [], $action::validationAttributes());
 
         $status = $action($data);
 
         return $this->respond(
-            app(Guardian::getResetPasswordFeature()->getResponse(), ['status' => $status]),
+            $this->feature()->makeResponse(['status' => $status]),
             $request,
         );
     }

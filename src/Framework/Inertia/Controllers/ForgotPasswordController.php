@@ -13,23 +13,30 @@ class ForgotPasswordController extends PageController
         return 'forgot-password';
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     protected function props(Request $request): array
     {
         return [
-            'identifier' => $this->identifier(),
-            'loginUrl' => Guardian::loginUrl(),
+            'identifierField' => $this->identifierField(),
+            'description' => Guardian::getIdentifierType()->forgotPasswordDescription(),
+            'loginUrl' => Guardian::getLoginUrl(),
         ];
     }
 
+    /**
+     * @return mixed
+     */
     public function submit(Request $request)
     {
         $action = app(ForgotPasswordAction::class);
-        $data = $request->validate($action::rules());
+        $data = $request->validate($action::rules(), [], $action::validationAttributes());
 
         $status = $action($data);
 
         return $this->respond(
-            app(Guardian::getForgotPasswordFeature()->getResponse(), ['status' => $status]),
+            $this->feature()->makeResponse(['status' => $status]),
             $request,
         );
     }

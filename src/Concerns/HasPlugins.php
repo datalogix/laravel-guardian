@@ -3,7 +3,7 @@
 namespace Datalogix\Guardian\Concerns;
 
 use Datalogix\Guardian\Contracts\Plugin;
-use Datalogix\Guardian\Exceptions\PluginException;
+use Datalogix\Guardian\Exceptions\PluginConfigurationException;
 
 trait HasPlugins
 {
@@ -14,6 +14,8 @@ trait HasPlugins
 
     /**
      * @param  array<int, Plugin>  $plugins
+     *
+     * @throws PluginConfigurationException When the fortress has a plugin of the same id.
      */
     public function plugins(array $plugins): static
     {
@@ -24,10 +26,13 @@ trait HasPlugins
         return $this;
     }
 
+    /**
+     * @throws PluginConfigurationException When the fortress has a plugin of the same id.
+     */
     public function plugin(Plugin $plugin): static
     {
         if (isset($this->plugins[$plugin->getId()])) {
-            throw PluginException::duplicate($plugin->getId());
+            throw PluginConfigurationException::duplicate($this->idForMessages(), $plugin->getId());
         }
 
         $this->plugins[$plugin->getId()] = $plugin;
@@ -45,16 +50,18 @@ trait HasPlugins
     }
 
     /**
-     * By ID, or by class: a subclass of it counts, so an application may extend a plugin.
+     * By id, or by class: a subclass of it counts, so an application may extend a plugin.
      *
      * @template T of Plugin
      *
      * @param  class-string<T>|string  $plugin
      * @return ($plugin is class-string<T> ? T : Plugin)
+     *
+     * @throws PluginConfigurationException When the fortress has no such plugin.
      */
     public function getPlugin(string $plugin): Plugin
     {
-        return $this->findPlugin($plugin) ?? throw PluginException::notRegistered($this->getId(), $plugin);
+        return $this->findPlugin($plugin) ?? throw PluginConfigurationException::unknown($this->idForMessages(), $plugin);
     }
 
     public function hasPlugin(string $plugin): bool
@@ -75,19 +82,5 @@ trait HasPlugins
         }
 
         return null;
-    }
-
-    public function bootPlugins(): void
-    {
-        foreach ($this->plugins as $plugin) {
-            $plugin->boot($this);
-        }
-    }
-
-    public function validatePlugins(): void
-    {
-        foreach ($this->plugins as $plugin) {
-            $plugin->validate($this);
-        }
     }
 }

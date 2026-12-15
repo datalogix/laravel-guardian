@@ -2,48 +2,65 @@
 
 namespace Datalogix\Guardian\Concerns;
 
-use Datalogix\Guardian\Exceptions\FortressIdException;
+use Datalogix\Guardian\Exceptions\FortressIdConfigurationException;
 
 trait HasId
 {
     public const MAX_ID_LENGTH = 20;
 
-    protected string $id;
+    /**
+     * Session keys per guard, shared by the fortresses of a guard, live under `guardian.guard.`, beside the
+     * `sessionKey()` of each fortress.
+     */
+    public const RESERVED_IDS = ['guard'];
 
-    protected bool $idFromPreset = false;
+    protected ?string $id = null;
 
+    /**
+     * @throws FortressIdConfigurationException When it is longer than `MAX_ID_LENGTH`, has characters other than `[A-Za-z0-9_-]`, or
+     *                                          is one of `RESERVED_IDS`.
+     */
     public function id(string $id): static
     {
-        if (isset($this->id) && ! $this->idFromPreset) {
-            throw FortressIdException::alreadySet($this->id, $id);
+        if (strlen($id) > static::MAX_ID_LENGTH) {
+            throw FortressIdConfigurationException::tooLong($id, static::MAX_ID_LENGTH);
         }
 
-        if (strlen($id) > static::MAX_ID_LENGTH) {
-            throw FortressIdException::tooLong($id, static::MAX_ID_LENGTH);
+        // It goes into route names and middleware parameters, where a dot or a comma would split it.
+        if (preg_match('/^[A-Za-z0-9_-]+$/', $id) !== 1) {
+            throw FortressIdConfigurationException::invalid($id);
+        }
+
+        if (in_array($id, static::RESERVED_IDS, true)) {
+            throw FortressIdConfigurationException::reserved($id);
         }
 
         $this->id = $id;
-        $this->idFromPreset = false;
 
         return $this;
     }
 
-    protected function presetId(string $id): static
+    /**
+     * For error messages, which may come before the id is set, like in a plugin's `register()`.
+     */
+    protected function idForMessages(): string
     {
-        if (! isset($this->id)) {
-            $this->id($id);
-            $this->idFromPreset = true;
-        }
-
-        return $this;
+        return $this->id ?? '(no id yet)';
     }
 
+    /**
+     * Under the fortress: fortresses share the session, and one must not read what another keeps.
+     */
+    public function sessionKey(string $suffix): string
+    {
+        return 'guardian.'.$this->getId().'.'.$suffix;
+    }
+
+    /**
+     * @throws FortressIdConfigurationException When neither `id()` nor a preset gave one.
+     */
     public function getId(): string
     {
-        if (! isset($this->id)) {
-            throw FortressIdException::missing();
-        }
-
-        return $this->id;
+        return $this->id ?? throw FortressIdConfigurationException::missing();
     }
 }

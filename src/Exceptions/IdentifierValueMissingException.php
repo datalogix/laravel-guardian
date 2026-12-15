@@ -4,11 +4,8 @@ namespace Datalogix\Guardian\Exceptions;
 
 class IdentifierValueMissingException extends GuardianException
 {
-    public static function forUser(string $identifierColumn, string|int $userId): static
+    public static function forUser(string $fortressId, string $identifierColumn, string|int $userId): self
     {
-        return new static(
-            "Unable to resolve the [{$identifierColumn}] identifier value for user [{$userId}]. ".
-            'The column is empty for this user, so a password reset link cannot be generated for it.'
-        );
+        return new self("The user [{$userId}] has no [{$identifierColumn}], the identifier of the fortress [{$fortressId}]: no password reset link can be made for it. Fill it in, or give the fortress an `identifierType()` every user has.");
     }
 }

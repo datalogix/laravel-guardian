@@ -3,84 +3,79 @@
 namespace Datalogix\Guardian\Tests\Feature\Auth;
 
 use Datalogix\Guardian\Events\ForgettingUserData;
-use Datalogix\Guardian\Fortress;
+use Datalogix\Guardian\Exceptions\UnsavedUserException;
 use Datalogix\Guardian\Guardian;
-use Datalogix\GuardianPluginKit\Testing\Attributes\WithFortresses;
-use Datalogix\GuardianPluginKit\Testing\Fixtures\BareGuard;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Datalogix\Guardian\Testing\Fixtures\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
-class ForgetUserTest extends TestCase
-{
-    /**
-     * @var array<int, array{0: mixed, 1: bool}> The key of each user the plugins were told to forget, and its `secretsOnly`.
-     */
-    protected array $forgotten = [];
+beforeEach(function () {
+    // The key of each user the plugins were told to forget, and its `secretsOnly`.
+    $this->forgotten = [];
+    Event::listen(ForgettingUserData::class, fn (ForgettingUserData $event): array => $this->forgotten[] = [$event->user->getKey(), $event->secretsOnly]);
+});
 
-    protected function fortresses(): array
-    {
-        return [Fortress::make()->basic()];
-    }
+it('tells the plugins to forget the user only', function () {
+    $user = $this->createUser();
+    $this->createUser();
 
-    protected function withAFortressWithoutAProvider(): array
-    {
-        return [Fortress::make()->basic(), Fortress::make()->basic('bare')->path('bare')->guard('bare')];
-    }
+    Guardian::forgetUser($user);
 
-    protected function getEnvironmentSetUp($app): void
-    {
-        $app['auth']->extend('bare', fn () => new BareGuard);
-        $app['config']->set('auth.guards.bare', ['driver' => 'bare']);
+    expect($this->forgotten)->toBe([[$user->getKey(), false]]);
+});
 
-        parent::getEnvironmentSetUp($app);
+it('cannot forget an unsaved user', function () {
+    expect(fn () => Guardian::forgetUser(new User))
+        ->toThrow(UnsavedUserException::class, UnsavedUserException::cannotBeForgotten(User::class)->getMessage());
 
-        if ($this->name() === 'test_the_config_turns_it_off') {
-            $app['config']->set('guardian.forget_deleted_users', false);
-        }
-    }
+    expect($this->forgotten)->toBe([]);
+});
 
-    protected function setUp(): void
-    {
-        parent::setUp();
+it('may forget only the secrets of a soft deleted user', function () {
+    $user = $this->createUser();
 
-        Event::listen(ForgettingUserData::class, fn (ForgettingUserData $event) => $this->forgotten[] = [$event->user->getKey(), $event->secretsOnly]);
-    }
+    Guardian::forgetUser($user, secretsOnly: true);
 
-    public function test_forget_user_tells_the_plugins_to_forget_the_user_only(): void
-    {
-        $user = $this->createUser();
-        $this->createUser();
+    expect($this->forgotten)->toBe([[$user->getKey(), true]]);
+});
 
-        Guardian::forgetUser($user);
+it('forgets a deleted user', function () {
+    $user = $this->createUser();
 
-        $this->assertSame([[$user->getKey(), false]], $this->forgotten);
-    }
+    $user->delete();
 
-    public function test_deleting_the_user_forgets_it(): void
-    {
-        $user = $this->createUser();
+    expect($this->forgotten)->toBe([[$user->getKey(), false]]);
+});
 
-        $user->delete();
+it('tells the plugins the key and the type of the user', function () {
+    Event::fake([ForgettingUserData::class]);
+    $user = $this->createUser();
 
-        $this->assertSame([[$user->getKey(), false]], $this->forgotten);
-    }
+    $user->delete();
 
-    public function test_the_config_turns_it_off(): void
-    {
-        $user = $this->createUser();
+    Event::assertDispatched(ForgettingUserData::class, fn (ForgettingUserData $event): bool => $event->user->is($user)
+        && $event->authenticatableId === $user->getKey()
+        && $event->authenticatableType === $user->getMorphClass());
+});
 
-        $user->delete();
+it('forgets nothing in a transaction rolled back', function () {
+    $user = $this->createUser();
 
-        $this->assertSame([], $this->forgotten);
-    }
+    DB::beginTransaction();
+    Guardian::forgetUser($user);
+    DB::rollBack();
 
-    #[WithFortresses('withAFortressWithoutAProvider')]
-    public function test_a_fortress_without_a_user_model_does_not_keep_the_others_from_forgetting(): void
-    {
-        $user = $this->createUser();
+    expect($this->forgotten)->toBe([]);
+});
 
-        $user->delete();
+it('waits for the commit to forget the user', function () {
+    $user = $this->createUser();
 
-        $this->assertSame([[$user->getKey(), false]], $this->forgotten);
-    }
-}
+    DB::beginTransaction();
+    Guardian::forgetUser($user);
+    $beforeCommit = $this->forgotten;
+    DB::commit();
+
+    expect($beforeCommit)->toBe([])
+        ->and($this->forgotten)->toBe([[$user->getKey(), false]]);
+});

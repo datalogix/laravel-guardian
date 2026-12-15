@@ -6,11 +6,6 @@ use Datalogix\Guardian\Http\Responses\EmailVerificationPromptResponse;
 
 class EmailVerificationPromptFeature extends Feature
 {
-    protected function defaultRouteAction()
-    {
-        return $this->resolveComponent('email-verification-prompt');
-    }
-
     protected function defaultRouteSlug(): string
     {
         return 'email-verification/prompt';
@@ -31,13 +26,13 @@ class EmailVerificationPromptFeature extends Feature
         return 5;
     }
 
-    protected function pageName(): string
+    protected function page(): string
     {
         return 'email-verification-prompt';
     }
 
     public function registerRoutes(): void
     {
-        $this->registerPageRoute($this->getRouteSlug(), $this->fortress->getAuthMiddleware());
+        $this->registerPageRoute($this->getRouteSlug(), $this->exemptPageMiddleware());
     }
 }

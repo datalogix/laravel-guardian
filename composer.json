@@ -1,11 +1,11 @@
 {
     "name": "datalogix/laravel-guardian",
-    "description": "Authentication for Laravel: login, sign-up, password reset, and e-mail verification, with a Livewire or an Inertia front-end.",
+    "description": "Authentication for Laravel: login, registration, password reset, and e-mail verification, with a Livewire or an Inertia front-end.",
     "keywords": [
         "laravel",
         "authentication",
         "login",
-        "sign-up",
+        "registration",
         "password-reset",
         "email-verification",
         "livewire",
@@ -23,23 +23,30 @@
     ],
     "require": {
         "php": "^8.2",
-        "laravel/framework": "^12.0|^13.0"
+        "laravel/framework": "^12.71|^13.40"
     },
     "require-dev": {
-        "datalogix/laravel-guardian-plugin-kit": "@dev",
+        "driftingly/rector-laravel": "^2.5",
         "inertiajs/inertia-laravel": "^2.0|^3.0",
+        "larastan/larastan": "^3.14",
         "laravel/pint": "^1.30",
         "livewire/livewire": "^4.4",
-        "orchestra/testbench": "^10.0|^11.0",
-        "phpunit/phpunit": "^11.5|^12.0|^13.0"
+        "orchestra/pest-plugin-testbench": "^3.3|^4.1|^5.0",
+        "orchestra/testbench": "^10.9|^11.0",
+        "pestphp/pest": "^3.8.5|^4.0|^5.0",
+        "phpunit/phpunit": "^11.5|^12.0|^13.0",
+        "rector/rector": "^2.8"
     },
     "conflict": {
-        "laravel/framework": "12.69.0"
+        "datalogix/tallkit": "<1.2",
+        "inertiajs/inertia-laravel": "<2.0 || >=4.0",
+        "livewire/livewire": "<4.4 || >=5.0"
     },
     "suggest": {
-        "datalogix/tallkit": "Provides the <tk:> Blade components the bundled Livewire views are built with.",
+        "datalogix/tallkit": "Provides the <tk:> Blade components the bundled Livewire views are built with (^1.2).",
         "inertiajs/inertia-laravel": "Required to use the Inertia front-end (^2.0|^3.0).",
-        "livewire/livewire": "Required to use the Livewire front-end (^4.4)."
+        "livewire/livewire": "Required to use the Livewire front-end (^4.4).",
+        "orchestra/testbench": "Required to test a plugin with Datalogix\\Guardian\\Testing\\TestCase (^10.9|^11.0); also brings the PHPUnit it runs on."
     },
     "autoload": {
         "files": [
@@ -52,11 +59,22 @@
     "autoload-dev": {
         "psr-4": {
             "Datalogix\\Guardian\\Tests\\": "tests/"
-        }
+        },
+        "exclude-from-classmap": [
+            "tests/Unit/Testing/Fixtures/"
+        ]
     },
     "scripts": {
-        "lint": "vendor/bin/pint",
-        "test": "vendor/bin/phpunit"
+        "test": "@php vendor/bin/pest",
+        "lint": [
+            "@php vendor/bin/pint --test --blade",
+            "@php vendor/bin/phpstan analyse --memory-limit=1G",
+            "@php vendor/bin/rector --dry-run"
+        ],
+        "format": [
+            "@php vendor/bin/rector",
+            "@php vendor/bin/pint --blade"
+        ]
     },
     "extra": {
         "laravel": {
@@ -66,17 +84,12 @@
         }
     },
     "config": {
-        "sort-packages": true
+        "process-timeout": 0,
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
     },
     "minimum-stability": "dev",
-    "prefer-stable": true,
-    "repositories": [
-        {
-            "type": "path",
-            "url": "../laravel-guardian-plugin-kit",
-            "options": {
-                "symlink": true
-            }
-        }
-    ]
+    "prefer-stable": true
 }

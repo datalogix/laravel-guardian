@@ -3,58 +3,76 @@
 namespace Datalogix\Guardian\Tests\Feature\Framework\Inertia;
 
 use Datalogix\Guardian\Guardian;
+use Datalogix\Guardian\Tests\Fixtures\Users\NonEloquentUnverifiedUser;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Notification;
-use PHPUnit\Framework\Attributes\Group;
 
-#[Group('inertia')]
-class EmailVerificationPromptControllerTest extends InertiaTestCase
-{
-    public function test_it_renders_for_unverified_users(): void
-    {
-        $this->actingAs($this->createUser(['email_verified_at' => null]));
+it('renders for unverified users', function () {
+    $this->actingAs($this->createUser(['email_verified_at' => null]));
 
-        $this->assertPage($this->inertiaGet('/email-verification/prompt'), 'Guardian/EmailVerificationPrompt', [
-            'logoutUrl' => url('/logout'),
-            'endpoints.submit' => url('/email-verification/prompt'),
-        ]);
+    $this->assertInertiaPage($this->inertiaGet('/email-verification/prompt'), 'Guardian/EmailVerificationPrompt', [
+        'logoutUrl' => url('/logout'),
+        'endpoints.submit' => url('/email-verification/prompt'),
+    ]);
+});
+
+test('a verified user goes on to the intended page', function () {
+    $this->actingAs($this->createUser(['email_verified_at' => now()]));
+
+    $this->withSession(['url.intended' => url('/settings')])
+        ->inertiaGet('/email-verification/prompt')
+        ->assertRedirect(url('/settings'));
+});
+
+test('asking again once verified elsewhere goes on to the intended page', function () {
+    Notification::fake();
+    $user = $this->createUser(['email_verified_at' => null]);
+    $this->actingAs($user);
+    $user->markEmailAsVerified();
+
+    $this->withSession(['url.intended' => url('/settings')])
+        ->inertiaPost('/email-verification/prompt')
+        ->assertRedirect(url('/settings'));
+
+    Notification::assertNothingSent();
+});
+
+test('submit resends the notification and stays on the page', function () {
+    Notification::fake();
+    $user = $this->createUser(['email_verified_at' => null]);
+    $this->actingAs($user);
+
+    $this->from('/email-verification/prompt')
+        ->inertiaPost('/email-verification/prompt')
+        ->assertRedirect('/email-verification/prompt')
+        ->assertSessionHas('status', __('Verification link sent!'))
+        ->assertSessionHas('status_type', 'success');
+
+    Notification::assertSentTo($user, VerifyEmail::class);
+});
+
+test('asking again too soon tells how long to wait', function () {
+    Notification::fake();
+    $this->actingAs($this->createUser(['email_verified_at' => null]));
+    $limit = Guardian::getEmailVerificationPromptFeature()->getMaxAttempts();
+
+    for ($i = 0; $i < $limit; $i++) {
+        $this->from('/email-verification/prompt')->inertiaPost('/email-verification/prompt');
     }
 
-    public function test_verified_users_are_redirected_away(): void
-    {
-        $this->actingAs($this->createUser(['email_verified_at' => now()]));
+    $this->from('/email-verification/prompt')->inertiaPost('/email-verification/prompt')
+        ->assertSessionHas('status', fn (string $status): bool => str_starts_with($status, 'Too many attempts. Please try again in '))
+        ->assertSessionHas('status_type', 'danger');
 
-        $this->inertiaGet('/email-verification/prompt')->assertRedirect();
-    }
+    $this->assertInertiaPage($this->inertiaGet('/email-verification/prompt'), 'Guardian/EmailVerificationPrompt', ['statusType' => 'danger']);
+});
 
-    public function test_submit_resends_the_notification_and_stays_on_the_page(): void
-    {
-        Notification::fake();
-        $user = $this->createUser(['email_verified_at' => null]);
-        $this->actingAs($user);
+test('a user of a provider that is not eloquent is told the link was not sent', function () {
+    $this->actingAs(new NonEloquentUnverifiedUser);
 
-        $this->from('/email-verification/prompt')
-            ->inertiaPost('/email-verification/prompt')
-            ->assertRedirect('/email-verification/prompt')
-            ->assertSessionHas('status');
-
-        Notification::assertSentTo($user, VerifyEmail::class);
-    }
-
-    public function test_asking_again_too_soon_tells_how_long_to_wait(): void
-    {
-        Notification::fake();
-        $this->actingAs($this->createUser(['email_verified_at' => null]));
-        $limit = Guardian::getEmailVerificationPromptFeature()->getMaxAttempts();
-
-        for ($i = 0; $i < $limit; $i++) {
-            $this->from('/email-verification/prompt')->inertiaPost('/email-verification/prompt');
-        }
-
-        $this->from('/email-verification/prompt')->inertiaPost('/email-verification/prompt')
-            ->assertSessionHas('status', fn (string $status) => str_starts_with($status, 'Too many attempts. Please try again in '))
-            ->assertSessionHas('status_type', 'danger');
-
-        $this->assertPage($this->inertiaGet('/email-verification/prompt'), 'Guardian/EmailVerificationPrompt', ['statusType' => 'danger']);
-    }
-}
+    $this->from('/email-verification/prompt')
+        ->inertiaPost('/email-verification/prompt')
+        ->assertRedirect('/email-verification/prompt')
+        ->assertSessionHas('status', __('Failed to send verification link. Please try again later.'))
+        ->assertSessionHas('status_type', 'danger');
+});

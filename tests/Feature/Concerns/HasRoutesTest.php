@@ -3,72 +3,88 @@
 namespace Datalogix\Guardian\Tests\Feature\Concerns;
 
 use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Guardian;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
+use Illuminate\Support\Facades\Route;
 
-class HasRoutesTest extends TestCase
-{
-    public function test_domains_defaults_to_empty(): void
-    {
-        $this->assertSame([], Fortress::make()->getDomains());
-    }
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    public function test_domain_sets_a_single_domain(): void
-    {
-        $fortress = Fortress::make()->domain('shop.test');
+defineEnvironment(function () {
+    $this->withFortresses(fn (): array => [
+        Fortress::make()->basic()
+            ->routes('custom-public', fn () => Route::get('custom-public', fn (): string => 'public-ok')->name('custom-public'))
+            ->authenticatedRoutes('custom-auth', fn () => Route::get('custom-auth', fn (): string => 'auth-ok')->name('custom-auth')),
+    ]);
+});
 
-        $this->assertSame(['shop.test'], $fortress->getDomains());
-    }
+test('a custom public route is registered', function () {
+    $response = $this->get('/custom-public');
 
-    public function test_domains_sets_multiple_domains(): void
-    {
-        $fortress = Fortress::make()->domains(['one.test', 'two.test']);
+    $response->assertOk();
+    $response->assertSeeText('public-ok');
+});
 
-        $this->assertSame(['one.test', 'two.test'], $fortress->getDomains());
-    }
+test('a custom authenticated route requires login', function () {
+    $response = $this->get('/custom-auth');
 
-    public function test_route_name_has_no_domain_prefix_with_zero_or_one_domain(): void
-    {
-        $fortress = Fortress::make()->id('default')->default()->domain('shop.test');
+    $response->assertRedirect(url('/login'));
+});
 
-        $this->assertSame('auth.login', $fortress->generateRouteName('auth.login'));
-    }
+test('a custom authenticated route is reachable once logged in', function () {
+    $this->actingAs($this->createUser());
 
-    public function test_route_name_is_prefixed_by_domain_with_multiple_domains(): void
-    {
-        $fortress = Fortress::make()->id('default')->default()->domains(['one.test', 'two.test']);
+    $response = $this->get('/custom-auth');
 
-        $this->assertSame('one.test.auth.login', $fortress->generateRouteName('auth.login', domain: 'one.test'));
-    }
+    $response->assertOk();
+    $response->assertSeeText('auth-ok');
+});
 
-    public function test_route_name_falls_back_to_the_current_domain_when_none_is_given(): void
-    {
-        $fortress = Fortress::make()->id('default')->default()->domains(['one.test', 'two.test']);
+test('a middleware closure returning null adds none', function () {
+    $fortress = Fortress::make()->id('app');
+    $before = $fortress->getAuthenticatedMiddleware();
 
-        Guardian::setCurrentDomain('two.test');
+    $fortress->authenticatedMiddleware('nothing', fn (): null => null);
 
-        $this->assertSame('two.test.auth.login', $fortress->generateRouteName('auth.login'));
-    }
+    expect($fortress->getAuthenticatedMiddleware())->toBe($before);
+});
 
-    public function test_route_name_uses_the_first_domain_from_a_host_of_another_fortress(): void
-    {
-        $fortress = Fortress::make()->id('default')->default()->domains(['one.test', 'two.test']);
+test('a middleware closure gets the fortress', function () {
+    $fortress = Fortress::make()->id('app')
+        ->authenticatedMiddleware('tenant', fn (Fortress $given): string => "tenant:{$given->getId()}");
 
-        Guardian::setCurrentDomain('admin.test');
+    expect($fortress->getAuthenticatedMiddleware())->toContain('tenant:app');
+});
 
-        $this->assertSame('one.test.auth.login', $fortress->generateRouteName('auth.login'));
-    }
+test('middleware of the authenticated pages can be removed by name', function () {
+    $fortress = Fortress::make()->id('app')
+        ->authenticatedMiddleware('acme', 'acme-middleware')
+        ->authenticatedMiddleware('tenant', 'tenant-middleware');
 
-    public function test_home_url_defaults_to_the_fortress_path_url(): void
-    {
-        $fortress = Fortress::make()->path('dashboard');
+    expect($fortress->getAuthenticatedMiddleware())->toContain('acme-middleware');
 
-        $this->assertSame(url('dashboard'), $fortress->getHomeUrl());
-    }
+    $middleware = $fortress->withoutAuthenticatedMiddleware('acme')->getAuthenticatedMiddleware();
 
-    public function test_home_url_can_be_overridden_with_a_string_or_closure(): void
-    {
-        $this->assertSame('https://example.com/home', Fortress::make()->homeUrl('https://example.com/home')->getHomeUrl());
-        $this->assertSame('https://closure.example.com', Fortress::make()->homeUrl(fn () => 'https://closure.example.com')->getHomeUrl());
-    }
-}
+    expect($middleware)->not->toContain('acme-middleware');
+    expect($middleware)->toContain('tenant-middleware');
+});
+
+test('middleware of the authenticated pages can be left out with without middleware', function () {
+    $fortress = Fortress::make()->id('app')
+        ->authenticatedMiddleware('plans', fn (): string => 'plans-middleware')
+        ->authenticatedMiddleware('tenant', 'tenant-middleware');
+
+    expect($fortress->getAuthenticatedMiddleware())->toContain('plans-middleware');
+
+    $middleware = $fortress->withoutMiddleware(['plans-middleware'])->getAuthenticatedMiddleware();
+
+    expect($middleware)->not->toContain('plans-middleware');
+    expect($middleware)->toContain('tenant-middleware');
+});
+
+test('the middleware of the authenticated pages is not repeated', function () {
+    $fortress = Fortress::make()->id('app');
+    $before = $fortress->getAuthenticatedMiddleware();
+
+    $fortress->authenticatedMiddleware('plans', 'plans-middleware')
+        ->authenticatedMiddleware('tenant', fn (): array => ['plans-middleware', 'tenant-middleware']);
+
+    expect($fortress->getAuthenticatedMiddleware())->toBe([...$before, 'plans-middleware', 'tenant-middleware']);
+});

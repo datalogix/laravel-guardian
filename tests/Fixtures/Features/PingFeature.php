@@ -2,13 +2,14 @@
 
 namespace Datalogix\Guardian\Tests\Fixtures\Features;
 
+use Closure;
 use Datalogix\Guardian\Features\Feature;
 
 class PingFeature extends Feature
 {
-    protected function defaultRouteAction()
+    protected function defaultRouteAction(): Closure
     {
-        return fn () => 'pong';
+        return fn (): string => 'pong';
     }
 
     protected function defaultRouteSlug(): string
@@ -31,13 +32,13 @@ class PingFeature extends Feature
         return false;
     }
 
-    protected function pageName(): string
+    protected function page(): string
     {
         return 'ping';
     }
 
     public function registerRoutes(): void
     {
-        $this->registerRoute('get', $this->getRouteSlug(), $this->fortress->getAuthenticatedRouteMiddleware());
+        $this->registerRoute('get', $this->getRouteSlug(), $this->fortress->getAuthenticatedMiddleware());
     }
 }

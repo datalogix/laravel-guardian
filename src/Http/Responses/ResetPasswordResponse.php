@@ -2,8 +2,8 @@
 
 namespace Datalogix\Guardian\Http\Responses;
 
-use Datalogix\Guardian\Response\Notifier;
-use Datalogix\Guardian\Response\Redirector;
+use Datalogix\Guardian\Support\Routing\Redirector;
+use Datalogix\Guardian\Support\Status;
 use Illuminate\Contracts\Support\Responsable;
 
 class ResetPasswordResponse implements Responsable
@@ -14,7 +14,7 @@ class ResetPasswordResponse implements Responsable
 
     public function toResponse($request)
     {
-        Notifier::notify($this->status, 'success');
+        Status::flash($this->status, 'success');
 
         return Redirector::redirectToLogin();
     }

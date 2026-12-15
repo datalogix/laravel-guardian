@@ -2,67 +2,189 @@
 
 namespace Datalogix\Guardian\Tests\Feature\Concerns;
 
+use Datalogix\Guardian\Exceptions\PasswordConfirmationException;
 use Datalogix\Guardian\Fortress;
+use Datalogix\Guardian\Guardian;
 use Datalogix\Guardian\Http\Middleware\RequirePassword;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
 use Illuminate\Support\Facades\Session;
 
-class HasPasswordConfirmationTest extends TestCase
-{
-    public function test_middleware_and_url_are_null_when_the_feature_is_disabled(): void
-    {
-        $fortress = Fortress::make()->id('example');
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-        $this->assertNull($fortress->getPasswordConfirmationMiddleware());
-        $this->assertNull($fortress->passwordConfirmationUrl());
+defineEnvironment(function ($app) {
+    $app['config']->set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
+});
+
+test('middleware and url are null when the feature is disabled', function () {
+    $fortress = Fortress::make()->id('example');
+
+    expect($fortress->getPasswordConfirmationMiddleware())->toBeNull();
+    expect($fortress->getConfirmPasswordUrl())->toBeNull();
+});
+
+test('middleware and url are available when the feature is enabled', function () {
+    $fortress = Fortress::make()->basic();
+
+    expect($fortress->getPasswordConfirmationMiddleware())->toBe(RequirePassword::class.':default');
+    expect($fortress->getConfirmPasswordUrl())->toContain('/confirm-password');
+});
+
+test('the page turned on through its feature gets guardians middleware', function () {
+    $fortress = Fortress::make()->id('example');
+    $fortress->getConfirmPasswordFeature()->configure(routeAction: fn (): string => 'confirm');
+
+    expect($fortress->getPasswordConfirmationMiddleware())->toBe(RequirePassword::class.':example');
+});
+
+test('middleware name can be customized', function () {
+    $fortress = Fortress::make()->basic()->passwordConfirmation(middlewareName: 'custom.confirm');
+
+    expect($fortress->getPasswordConfirmationMiddleware())->toBe('custom.confirm:auth.password.confirm');
+});
+
+test('configuring the password confirmation again keeps the middleware name', function () {
+    $fortress = Fortress::make()->passwordConfirmation(middlewareName: 'custom.confirm')->basic();
+
+    expect($fortress->getPasswordConfirmationMiddlewareName())->toBe('custom.confirm');
+});
+
+test('guardians middleware is told apart from laravels', function () {
+    app('router')->aliasMiddleware('fortress.confirm', RequirePassword::class);
+
+    expect(RequirePassword::matches(RequirePassword::class))->toBeTrue();
+    expect(RequirePassword::matches('fortress.confirm'))->toBeTrue();
+    expect(RequirePassword::matches('password.confirm'))->toBeFalse();
+});
+
+test('an alias of guardians middleware is given the fortress', function () {
+    app('router')->aliasMiddleware('fortress.confirm', RequirePassword::class);
+    $fortress = Fortress::make()->basic()->passwordConfirmation(middlewareName: 'fortress.confirm');
+
+    expect($fortress->getPasswordConfirmationMiddleware())->toBe('fortress.confirm:default');
+});
+
+test('confirming for the default guard also satisfies laravels middleware', function () {
+    Fortress::make()->basic()->markPasswordConfirmed(1234);
+
+    expect(Session::get('auth.password_confirmed_at'))->toBe(1234);
+});
+
+test('confirming for another guard stays with that guard', function () {
+    $default = Fortress::make()->basic();
+    $admin = Fortress::make()->admin()->guard('admin');
+    $user = $this->createUser();
+    // The default guard last: actingAs() makes its guard the default one, and keeps it when given none.
+    $this->actingAs($user, 'admin')->actingAs($user, 'web');
+
+    $admin->markPasswordConfirmed();
+
+    expect(Session::get('auth.password_confirmed_at'))->toBeNull();
+    expect($admin->passwordWasRecentlyConfirmed())->toBeTrue();
+    expect($default->passwordWasRecentlyConfirmed())->toBeFalse();
+});
+
+test('the confirmation of one user is not another users', function () {
+    $this->actingAs($this->createUser());
+    Guardian::markPasswordConfirmed();
+
+    expect(Guardian::passwordWasRecentlyConfirmed())->toBeTrue();
+
+    // Logged in to the same session another way, like by a link, without logging out.
+    $this->actingAs($this->createUser());
+
+    expect(Guardian::passwordWasRecentlyConfirmed())->toBeFalse();
+    expect(Guardian::passwordConfirmationMethod())->toBeNull();
+});
+
+test('a confirmation marked without a user does not count for a guest', function () {
+    Guardian::markPasswordConfirmed();
+
+    expect(Guardian::passwordWasRecentlyConfirmed())->toBeFalse();
+    expect(Guardian::passwordConfirmationMethod())->toBeNull();
+});
+
+test('with laravels middleware the confirmation of another guard is still not kept where it reads it', function () {
+    $admin = Fortress::make()->admin()->guard('admin')->passwordConfirmation(middlewareName: 'password.confirm');
+
+    $admin->markPasswordConfirmed();
+
+    expect(Session::get('auth.password_confirmed_at'))->toBeNull();
+});
+
+test('a refused action is sent to confirm and back', function () {
+    $response = Guardian::redirectToPasswordConfirmation(PasswordConfirmationException::invalid(), 'https://app.test/back');
+
+    expect($response->getTargetUrl())->toContain('/confirm-password');
+    expect(Session::get('url.intended'))->toBe('https://app.test/back');
+});
+
+test('without the page the refusal is rethrown', function () {
+    $exception = PasswordConfirmationException::invalid();
+
+    try {
+        Fortress::make()->id('example')->redirectToPasswordConfirmation($exception, '/back');
+        $this->fail('The exception was not rethrown.');
+    } catch (PasswordConfirmationException $thrown) {
+        expect($thrown)->toBe($exception);
     }
 
-    public function test_middleware_and_url_are_available_when_the_feature_is_enabled(): void
-    {
-        $fortress = Fortress::make()->basic();
+    expect(Session::get('url.intended'))->toBeNull();
+});
 
-        $this->assertSame(RequirePassword::class.':default', $fortress->getPasswordConfirmationMiddleware());
-        $this->assertStringContainsString('/confirm-password', $fortress->passwordConfirmationUrl());
+test('the password counts as recently confirmed only within the timeout', function (mixed $confirmedAt, bool $recent) {
+    config(['auth.password_timeout' => 10800]);
+    $this->actingAs($user = $this->createUser());
+
+    if ($confirmedAt !== null) {
+        session()->put('guardian.guard.web.password-confirmation', ['at' => is_callable($confirmedAt) ? $confirmedAt() : $confirmedAt, 'method' => 'password', 'user' => (string) $user->getKey()]);
     }
 
-    public function test_middleware_name_can_be_customized(): void
-    {
-        $fortress = Fortress::make()->basic()->passwordConfirmation(middlewareName: 'custom.confirm');
+    expect(Guardian::passwordWasRecentlyConfirmed())->toBe($recent);
+})->with([
+    'never confirmed' => [null, false],
+    'a value that is not a timestamp' => ['yesterday', false],
+    'confirmed a moment ago' => [fn (): int => time() - 60, true],
+    'confirmed as a numeric string' => [fn (): string => (string) (time() - 60), true],
+    'confirmed longer ago than the timeout' => [fn (): int => time() - 10801, false],
+]);
 
-        $this->assertSame('custom.confirm', $fortress->getPasswordConfirmationMiddlewareName());
-    }
+test('a shorter timeout can be asked for', function () {
+    config(['auth.password_timeout' => 10800]);
+    $this->actingAs($this->createUser());
 
-    public function test_the_middleware_name_can_be_a_closure(): void
-    {
-        $fortress = Fortress::make()->basic()->passwordConfirmation(middlewareName: fn () => 'custom.confirm');
+    Guardian::markPasswordConfirmed(time() - 600);
 
-        $this->assertSame('custom.confirm:auth.password.confirm', $fortress->getPasswordConfirmationMiddleware());
-    }
+    expect(Guardian::passwordWasRecentlyConfirmed())->toBeTrue();
+    expect(Guardian::passwordWasRecentlyConfirmed(300))->toBeFalse();
+    expect(Guardian::passwordWasRecentlyConfirmed(900))->toBeTrue();
+});
 
-    public function test_an_alias_of_guardians_middleware_is_given_the_fortress(): void
-    {
-        app('router')->aliasMiddleware('fortress.confirm', RequirePassword::class);
-        $fortress = Fortress::make()->basic()->passwordConfirmation(middlewareName: 'fortress.confirm');
+test('the password timeout of the application is used', function () {
+    config(['auth.password_timeout' => 300]);
+    $this->actingAs($this->createUser());
 
-        $this->assertSame('fortress.confirm:default', $fortress->getPasswordConfirmationMiddleware());
-    }
+    Guardian::markPasswordConfirmed(time() - 600);
 
-    public function test_confirming_for_the_default_guard_also_satisfies_laravels_middleware(): void
-    {
-        Fortress::make()->basic()->markPasswordConfirmed(1234);
+    expect(Guardian::passwordWasRecentlyConfirmed())->toBeFalse();
+});
 
-        $this->assertSame(1234, Session::get('auth.password_confirmed_at'));
-    }
+it('tells how the password was confirmed', function () {
+    $this->actingAs($user = $this->createUser());
 
-    public function test_confirming_for_another_guard_stays_with_that_guard(): void
-    {
-        $default = Fortress::make()->basic();
-        $admin = Fortress::make()->admin()->guard('admin');
+    expect(Guardian::passwordConfirmationMethod())->toBeNull();
 
-        $admin->markPasswordConfirmed();
+    Guardian::markPasswordConfirmed();
+    expect(Guardian::passwordConfirmationMethod())->toBe('password');
 
-        $this->assertNull(Session::get('auth.password_confirmed_at'));
-        $this->assertTrue($admin->passwordWasRecentlyConfirmed());
-        $this->assertFalse($default->passwordWasRecentlyConfirmed());
-    }
-}
+    Guardian::markPasswordConfirmed(method: 'passkey');
+    expect(Guardian::passwordConfirmationMethod())->toBe('passkey');
+
+    session()->put('guardian.guard.web.password-confirmation', ['at' => time() - config('auth.password_timeout', 10800) - 1, 'method' => 'passkey', 'user' => (string) $user->getKey()]);
+    expect(Guardian::passwordConfirmationMethod())->toBeNull();
+});
+
+test('a confirmation without its way was made with the password', function () {
+    $this->actingAs($user = $this->createUser());
+    session()->put('guardian.guard.web.password-confirmation', ['at' => time(), 'user' => (string) $user->getKey()]);
+
+    expect(Guardian::passwordConfirmationMethod())->toBe('password');
+});

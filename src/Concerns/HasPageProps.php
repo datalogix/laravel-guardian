@@ -3,34 +3,31 @@
 namespace Datalogix\Guardian\Concerns;
 
 use Closure;
-use Datalogix\Guardian\Fortress;
 
 trait HasPageProps
 {
     /**
-     * @var array<string, array<int, Closure>>|null
+     * @var array<string, array<string, Closure>>
      */
-    protected ?array $pageProps = null;
-
-    /**
-     * @return array<string, array<int, Closure>>
-     */
-    protected function corePageProps(): array
-    {
-        return [];
-    }
+    protected array $pageProps = [];
 
     /**
      * Data for a page: the variables of its Livewire view and layout, or the props of its Inertia page.
-     * Called with the fortress and the page on each render; it wins over the data of the page itself, so it
-     * can change it too. `*` is every page, before the props of each one.
+     * Called on each render; it wins over the data of the page itself, so it can change it too. `*` is every page,
+     * before the props of each one. Adding one again under the same name replaces it, in its position.
      *
-     * @param  Closure(Fortress, string): array<string, mixed>  $props
+     * @param  Closure(string, static): array<string, mixed>  $props
      */
-    public function pageProps(string $page, Closure $props): static
+    public function pageProps(string $page, string $name, Closure $props): static
     {
-        $this->pageProps ??= $this->corePageProps();
-        $this->pageProps[$page][] = $props;
+        $this->pageProps[$page][$name] = $props;
+
+        return $this;
+    }
+
+    public function withoutPageProps(string $page, string $name): static
+    {
+        unset($this->pageProps[$page][$name]);
 
         return $this;
     }
@@ -42,10 +39,8 @@ trait HasPageProps
     {
         $props = [];
 
-        $this->pageProps ??= $this->corePageProps();
-
-        foreach ([...$this->pageProps['*'] ?? [], ...$this->pageProps[$page] ?? []] as $callback) {
-            $props = [...$props, ...$callback($this, $page)];
+        foreach ([...array_values($this->pageProps['*'] ?? []), ...array_values($this->pageProps[$page] ?? [])] as $callback) {
+            $props = [...$props, ...$callback($page, $this)];
         }
 
         return $props;

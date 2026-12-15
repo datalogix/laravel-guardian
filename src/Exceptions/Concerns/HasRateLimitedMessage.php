@@ -4,13 +4,21 @@ namespace Datalogix\Guardian\Exceptions\Concerns;
 
 trait HasRateLimitedMessage
 {
-    protected static function rateLimitedMessage(string $field, int $seconds, string $line = 'Too many attempts. Please try again in :seconds seconds.'): static
+    protected static function withRateLimitedMessage(string $field, int $seconds, string $line = 'Too many attempts. Please try again in :seconds second.|Too many attempts. Please try again in :seconds seconds.'): static
     {
+        $seconds = max(1, $seconds);
+
         return static::withMessages([
-            $field => [__($line, [
+            $field => [trans_choice($line, $seconds, [
                 'seconds' => $seconds,
-                'minutes' => ceil($seconds / 60),
+                // For lines told in minutes, like `auth.throttle` in some language packs.
+                'minutes' => static::minutesLeft($seconds),
             ])],
         ]);
+    }
+
+    protected static function minutesLeft(int $seconds): int
+    {
+        return max(1, (int) ceil($seconds / 60));
     }
 }

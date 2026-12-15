@@ -3,53 +3,53 @@
 namespace Datalogix\Guardian\Framework\Livewire\Pages;
 
 use Datalogix\Guardian\Actions\ResetPassword as ResetPasswordAction;
-use Datalogix\Guardian\Contracts\Identifier;
+use Datalogix\Guardian\Contracts\IdentifierType;
 use Datalogix\Guardian\Guardian;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Contracts\Support\Responsable;
 use Livewire\Attributes\Locked;
 
 class ResetPassword extends Page
 {
     #[Locked]
-    public Identifier $identifierKey;
+    public IdentifierType $identifierType;
 
+    // From the link: the browser must not swap it.
     #[Locked]
     public string $token = '';
 
-    public string $login = '';
+    public string $identifier = '';
 
     public string $password = '';
 
     public string $password_confirmation = '';
 
-    public function mount(?string $token = null, ?string $login = null)
+    protected function getTitle(): ?string
     {
-        $this->identifierKey = Guardian::getIdentifierKey();
-        $this->token = $token ?? request()->string('token')->toString();
-        $this->login = $login ?? request()->string('login')->toString();
+        return __('Reset your password');
     }
 
+    /**
+     * @return void
+     */
+    public function mount(?string $token = null, ?string $identifier = null)
+    {
+        $this->identifierType = Guardian::getIdentifierType();
+        $this->token = $token ?? request()->string('token')->toString();
+        $this->identifier = $identifier ?? request()->string('identifier')->toString();
+    }
+
+    /**
+     * @return Responsable
+     */
     public function submit()
     {
-        return $this->forgettingSecrets(function () {
+        return $this->forgettingSecrets(function (): Responsable {
             $action = app(ResetPasswordAction::class);
-
-            try {
-                $data = $this->validate($action::rules());
-            } catch (ValidationException $exception) {
-                // The token comes with the link, not in a field: a link cut short has nowhere else to say so.
-                if (! isset($exception->errors()['token'])) {
-                    throw $exception;
-                }
-
-                $this->notifyFailure($exception);
-
-                return null;
-            }
+            $data = $this->validate($action::rules(), [], $action::validationAttributes());
 
             $status = $action($data);
 
-            return app(Guardian::getResetPasswordFeature()->getResponse(), ['status' => $status]);
+            return Guardian::getResetPasswordFeature()->makeResponse(['status' => $status]);
         }, 'password', 'password_confirmation');
     }
 }

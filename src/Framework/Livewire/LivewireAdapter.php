@@ -3,24 +3,21 @@
 namespace Datalogix\Guardian\Framework\Livewire;
 
 use Datalogix\Guardian\Enums\Framework;
-use Datalogix\Guardian\Exceptions\FrameworkConfigurationException;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\AbstractFrameworkAdapter;
 use Datalogix\Guardian\Framework\Livewire\Pages\ConfirmPassword;
 use Datalogix\Guardian\Framework\Livewire\Pages\EmailVerificationPrompt;
 use Datalogix\Guardian\Framework\Livewire\Pages\ForgotPassword;
 use Datalogix\Guardian\Framework\Livewire\Pages\Login;
-use Datalogix\Guardian\Framework\Livewire\Pages\Page;
+use Datalogix\Guardian\Framework\Livewire\Pages\Register;
 use Datalogix\Guardian\Framework\Livewire\Pages\ResetPassword;
-use Datalogix\Guardian\Framework\Livewire\Pages\SignUp;
-use Datalogix\Guardian\Framework\Livewire\Pages\UpdatePassword;
 use Livewire\Component;
 use Livewire\Livewire;
 use TALLKit\TALLKitServiceProvider;
 
 class LivewireAdapter extends AbstractFrameworkAdapter
 {
-    public function __construct(protected ComponentCache $cache = new ComponentCache) {}
+    private static ?bool $usesTallkit = null;
 
     public function framework(): Framework
     {
@@ -37,21 +34,22 @@ class LivewireAdapter extends AbstractFrameworkAdapter
         return Livewire::class;
     }
 
-    protected function pages(): array
+    protected function bundledPages(): array
     {
         return [
             'login' => Login::class,
-            'sign-up' => SignUp::class,
+            'register' => Register::class,
             'forgot-password' => ForgotPassword::class,
             'reset-password' => ResetPassword::class,
-            'update-password' => UpdatePassword::class,
             'confirm-password' => ConfirmPassword::class,
             'email-verification-prompt' => EmailVerificationPrompt::class,
         ];
     }
 
-    public function registerFortress(Fortress $fortress): void
+    public function prepareFortress(Fortress $fortress): void
     {
+        // Here, not when the fortress boots: a Livewire update request finds the component by name, and its persistent
+        // middleware, before any middleware of the fortress runs.
         if (! $this->isInstalled()) {
             return;
         }
@@ -60,92 +58,13 @@ class LivewireAdapter extends AbstractFrameworkAdapter
             Livewire::component($componentName, $componentClass);
         }
 
-        Livewire::addPersistentMiddleware($fortress->pullPersistentMiddleware());
+        Livewire::addPersistentMiddleware($fortress->getPersistentMiddleware());
     }
 
     /**
-     * @return array<string, string>
+     * @return array<string, string> Component name => class.
      */
     public function components(Fortress $fortress): array
-    {
-        return $this->cache->exists($fortress)
-            ? $this->cache->read($fortress)
-            : $this->discoverComponents($fortress);
-    }
-
-    public function viewFor(string $page, Fortress $fortress): string
-    {
-        $views = $fortress->getFrameworkOption('views');
-
-        if (is_string($views) && $views !== '') {
-            $custom = rtrim($views, '.').'.'.$page;
-
-            if (view()->exists($custom)) {
-                return $custom;
-            }
-        }
-
-        return 'guardian::'.$page;
-    }
-
-    /**
-     * The bundled views and layouts are built with tallkit, unlike published or custom ones.
-     */
-    public function validateFortress(Fortress $fortress): void
-    {
-        if (class_exists(TALLKitServiceProvider::class)) {
-            return;
-        }
-
-        foreach ($fortress->getFeatures() as $feature) {
-            $action = $feature->getRouteAction();
-
-            if (! $feature->hasFeature() || ! is_string($action) || ! is_subclass_of($action, Page::class)) {
-                continue;
-            }
-
-            $page = $feature->getPageName();
-            // An account page signed out, like a setup required on signing in, has the other layout.
-            $layouts = array_map(
-                fn (bool $signedIn) => $fortress->getLayoutForPage($page, $signedIn) ?? Layout::Simple->value,
-                [true, false],
-            );
-
-            if ($this->isBundledView($this->viewFor($page, $fortress)) || array_filter($layouts, $this->isBundledView(...)) !== []) {
-                throw FrameworkConfigurationException::tallkitMissing($fortress->getId());
-            }
-        }
-    }
-
-    protected function isBundledView(string $view): bool
-    {
-        if (! str_starts_with($view, 'guardian::') || ! view()->exists($view)) {
-            return false;
-        }
-
-        return str_starts_with((string) realpath(view()->getFinder()->find($view)), (string) realpath(__DIR__.'/resources/views'));
-    }
-
-    public function cacheComponents(Fortress $fortress): void
-    {
-        if (! $this->isInstalled()) {
-            return;
-        }
-
-        $this->cache->write($fortress, $this->discoverComponents($fortress));
-    }
-
-    public function clearCachedComponents(Fortress $fortress): void
-    {
-        $this->cache->clear($fortress);
-    }
-
-    public function componentCachePath(Fortress $fortress): string
-    {
-        return $this->cache->path($fortress);
-    }
-
-    protected function discoverComponents(Fortress $fortress): array
     {
         $components = [];
 
@@ -160,32 +79,99 @@ class LivewireAdapter extends AbstractFrameworkAdapter
         return $components;
     }
 
-    protected function componentName(string $component): string
+    public function viewFor(string $page, Fortress $fortress): string
     {
-        return app('livewire.factory')->resolveComponentName($component);
+        $views = $fortress->getFrameworkOption('views');
+
+        if (is_string($views) && $views !== '') {
+            $customView = rtrim($views, '.').'.'.$page;
+
+            if (view()->exists($customView)) {
+                return $customView;
+            }
+        }
+
+        return 'guardian::'.$page;
     }
 
-    public function redirect(string $path, bool $intended = false, bool $navigate = true): mixed
+    /**
+     * The folders of the bundled views under `$viewsPath` that exist: the tallkit set when `usesTallkit()`, the plain
+     * Blade one otherwise, and the shared one.
+     *
+     * @return array<int, string>
+     */
+    public static function bundledViewPaths(string $viewsPath): array
+    {
+        $viewSet = static::usesTallkit() ? 'tallkit' : 'blade';
+
+        return array_values(array_filter([$viewsPath.'/'.$viewSet, $viewsPath.'/shared'], is_dir(...)));
+    }
+
+    /**
+     * The view set and flashStatus() switch together: the tallkit views read the `status` the `alert()` of tallkit
+     * flashes (an array with its type), the plain ones `status` and `status_type`.
+     */
+    public static function usesTallkit(): bool
+    {
+        return self::$usesTallkit ?? class_exists(TALLKitServiceProvider::class);
+    }
+
+    /**
+     * The tallkit set (true, which needs tallkit installed) or the plain Blade one (false); null detects it again.
+     * Read when the views are registered, at boot, and whenever a status is flashed.
+     */
+    public static function useTallkit(?bool $uses): void
+    {
+        self::$usesTallkit = $uses;
+    }
+
+    protected function componentName(string $componentClass): string
+    {
+        return app('livewire.factory')->resolveComponentName($componentClass);
+    }
+
+    public function redirect(string $url, bool $intended = false, bool $navigate = true): mixed
     {
         $livewire = app()->bound('livewire') ? app('livewire')->current() : null;
 
         if (! $livewire) {
-            return parent::redirect($path, $intended, $navigate);
+            return parent::redirect($url, $intended, $navigate);
         }
 
+        // Flashed for this request by flashStatus(): kept for the page the redirect leads to.
+        session()->keep(['status', 'status_type']);
+
         return $intended
-            ? $livewire->redirectIntended($path, navigate: $navigate)
-            : $livewire->redirect($path, navigate: $navigate);
+            ? $livewire->redirectIntended($url, navigate: $navigate)
+            : $livewire->redirect($url, navigate: $navigate);
     }
 
-    public function notify(string $message, ?string $type = null, array $replace = []): void
+    public function flashStatus(string $message, ?string $type = null, array $replace = []): void
     {
-        if (app()->bound('tallkit')) {
+        // In a Livewire request the status is shown now: flashed, it would show again on the next page too. When the
+        // action leaves the page, redirect() keeps it for the next one.
+        $staysOnThePage = app()->bound('livewire') && app('livewire')->current();
+
+        if (static::usesTallkit()) {
+            // tallkit flashes the alert in `status`, with its type.
             app('tallkit')->alert(__($message, $replace), $type);
+
+            // now() alone would leave it in the flash data of the next request, where tallkit put it.
+            if ($staysOnThePage && in_array('status', session('_flash.new', []), true)) {
+                session()->now('status', session('status'));
+                session()->put('_flash.new', array_values(array_diff(session('_flash.new', []), ['status'])));
+            }
 
             return;
         }
 
-        parent::notify($message, $type, $replace);
+        if ($staysOnThePage) {
+            session()->now('status', __($message, $replace));
+            session()->now('status_type', $type);
+
+            return;
+        }
+
+        parent::flashStatus($message, $type, $replace);
     }
 }

@@ -3,11 +3,9 @@
 namespace Datalogix\Guardian\Tests\Feature\Framework\Inertia;
 
 use Datalogix\Guardian\Fortress;
-use Datalogix\GuardianPluginKit\Testing\Concerns\MakesInertiaRequests;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
-use PHPUnit\Framework\Attributes\Group;
+use Datalogix\Guardian\Testing\Concerns\MakesInertiaRequests;
+use Datalogix\Guardian\Testing\TestCase;
 
-#[Group('inertia')]
 abstract class InertiaTestCase extends TestCase
 {
     use MakesInertiaRequests;

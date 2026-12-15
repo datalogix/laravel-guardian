@@ -6,11 +6,12 @@ use Datalogix\Guardian\Features\Feature;
 use Datalogix\Guardian\Tests\Fixtures\Inertia\EndpointsPageController;
 
 /**
- * A page of a plugin limited like the e-mail verification link is.
+ * An Inertia page with endpoints whose middleware has a throttle: the adapter takes it off both, as the actions
+ * limit their own attempts.
  */
 class ThrottledPageFeature extends Feature
 {
-    protected function defaultRouteAction()
+    protected function defaultRouteAction(): string
     {
         return EndpointsPageController::class;
     }
@@ -35,13 +36,13 @@ class ThrottledPageFeature extends Feature
         return 5;
     }
 
-    protected function pageName(): string
+    protected function page(): string
     {
         return 'throttled';
     }
 
     public function registerRoutes(): void
     {
-        $this->registerPageRoute($this->getRouteSlug(), [...$this->fortress->getAuthMiddleware(), $this->throttleMiddleware()]);
+        $this->registerPageRoute($this->getRouteSlug(), [...$this->fortress->getAuthenticatedMiddlewareBeforeRequirements(), $this->throttleMiddleware()]);
     }
 }

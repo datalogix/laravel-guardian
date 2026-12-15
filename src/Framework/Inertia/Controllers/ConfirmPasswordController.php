@@ -3,7 +3,6 @@
 namespace Datalogix\Guardian\Framework\Inertia\Controllers;
 
 use Datalogix\Guardian\Actions\ConfirmPassword as ConfirmPasswordAction;
-use Datalogix\Guardian\Guardian;
 use Illuminate\Http\Request;
 
 class ConfirmPasswordController extends PageController
@@ -13,6 +12,9 @@ class ConfirmPasswordController extends PageController
         return 'confirm-password';
     }
 
+    /**
+     * @return mixed
+     */
     public function submit(Request $request)
     {
         $action = app(ConfirmPasswordAction::class);
@@ -21,7 +23,7 @@ class ConfirmPasswordController extends PageController
         $action($data);
 
         return $this->respond(
-            app(Guardian::getPasswordConfirmationFeature()->getResponse()),
+            $this->feature()->makeResponse(),
             $request,
         );
     }

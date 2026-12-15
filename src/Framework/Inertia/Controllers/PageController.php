@@ -2,15 +2,17 @@
 
 namespace Datalogix\Guardian\Framework\Inertia\Controllers;
 
+use Datalogix\Guardian\Enums\Framework;
 use Datalogix\Guardian\Features\Feature;
+use Datalogix\Guardian\Framework\FrameworkResolver;
 use Datalogix\Guardian\Framework\Inertia\InertiaAdapter;
 use Datalogix\Guardian\Framework\Inertia\PageTranslations;
 use Datalogix\Guardian\Guardian;
 use Illuminate\Contracts\Support\Responsable;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Inertia\Inertia;
-use Inertia\ResponseFactory;
+use Inertia\OnceProp;
+use Inertia\Response;
 
 abstract class PageController
 {
@@ -28,32 +30,41 @@ abstract class PageController
         ];
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     protected function props(Request $request): array
     {
         return [];
     }
 
     /**
-     * The `identifier` prop of a page with the login field: its key and how to show it.
+     * The `identifierField` prop of a page asking for the identifier: its key and how to show it.
      *
      * @return array<string, mixed>
      */
-    protected function identifier(): array
+    protected function identifierField(): array
     {
-        $identifier = Guardian::getIdentifierKey();
+        $identifier = Guardian::getIdentifierType();
 
-        // Without what it leaves out, like no placeholder.
-        return array_filter(['key' => $identifier->value, ...$identifier->field()], fn (mixed $value) => $value !== null);
+        // Null attributes are left out, so the page keeps its defaults, like no placeholder.
+        return array_filter(['key' => $identifier->value, 'label' => $identifier->label(), ...$identifier->field()], fn (mixed $value): bool => $value !== null);
     }
 
+    /**
+     * @return mixed
+     */
     public function __invoke(Request $request)
     {
         return $this->render($request);
     }
 
+    /**
+     * @return Response
+     */
     protected function render(Request $request)
     {
-        return Inertia::render(InertiaAdapter::component(static::page(), Guardian::getCurrentOrDefaultFortress()), [
+        return Inertia::render($this->adapter()->componentFor(static::page(), Guardian::getCurrentOrDefaultFortress()), [
             'status' => session('status'),
             'statusType' => session('status_type'),
             'endpoints' => $this->endpointUrls(),
@@ -61,40 +72,53 @@ abstract class PageController
             'slots' => Guardian::getInertiaSlots(static::page()),
             'guardianPage' => static::page(),
             ...$this->props($request),
+            // Last: a plugin or the application may replace any of them.
             ...Guardian::getPageProps(static::page()),
         ]);
     }
 
+    protected function adapter(): InertiaAdapter
+    {
+        return app(FrameworkResolver::class)->adapterOf(Framework::Inertia, InertiaAdapter::class);
+    }
+
     protected function translations(): mixed
     {
-        $translations = fn () => app(PageTranslations::class)->all();
+        $pageTranslations = app(PageTranslations::class);
+        $translations = fn () => $pageTranslations->all();
 
+        // Inertia sends a once-prop only when its key is new to the browser: the locale and the version of the lines
+        // make a change of language or a deploy send them again. Early 2.x releases have no once-props: every visit
+        // gets them.
         if (! $this->supportsOnceProps()) {
             return $translations();
         }
 
-        return Inertia::once($translations)->as('guardian.translations.'.app()->getLocale());
+        $locale = app()->getLocale();
+
+        return Inertia::once($translations)->as("guardian.translations.{$locale}.{$pageTranslations->version($locale)}");
     }
 
     protected function supportsOnceProps(): bool
     {
-        return method_exists(ResponseFactory::class, 'once');
+        return class_exists(OnceProp::class);
     }
 
     protected function feature(): Feature
     {
-        return Arr::first(
-            Guardian::getFeatures(),
-            fn (Feature $feature) => $feature->getPageName() === static::page(),
-        );
+        return Guardian::findFeatureByPage(static::page());
     }
 
+    /**
+     * @return array<string, string>
+     */
     protected function endpointUrls(): array
     {
         $feature = $this->feature();
         $urls = [];
 
         foreach (static::endpoints() as $name => [, $uri]) {
+            // A URI with route parameters has no URL until the page fills them in: the page builds it itself.
             if (! str_contains($uri, '{')) {
                 $urls[$name] = $feature->getEndpointUrl($name);
             }
@@ -105,6 +129,8 @@ abstract class PageController
 
     /**
      * A response that returns nothing means "stay on the page".
+     *
+     * @return mixed
      */
     protected function respond(mixed $response, Request $request)
     {
@@ -112,6 +138,6 @@ abstract class PageController
             $response = $response->toResponse($request);
         }
 
-        return $response ?? back();
+        return InertiaAdapter::adaptRedirect($response ?? back(), $request);
     }
 }

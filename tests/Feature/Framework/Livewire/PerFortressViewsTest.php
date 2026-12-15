@@ -5,50 +5,45 @@ namespace Datalogix\Guardian\Tests\Feature\Framework\Livewire;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Framework\Livewire\LivewireAdapter;
 use Datalogix\Guardian\Guardian;
-use Datalogix\GuardianPluginKit\Testing\TestCase;
-use PHPUnit\Framework\Attributes\Group;
 
-#[Group('livewire')]
-class PerFortressViewsTest extends TestCase
+use function Orchestra\Testbench\Pest\defineEnvironment;
+
+pest()->group('livewire');
+
+defineEnvironment(function ($app) {
+    $app['view']->addNamespace('guardian-tests', dirname(__DIR__, 3).'/Fixtures/views');
+
+    $this->withFortresses(fn (): array => [
+        Fortress::make()->livewire()->product()->default(),
+        Fortress::make()->livewire(views: 'guardian-tests::admin-auth')->product('admin')->path('admin'),
+    ]);
+});
+
+function livewireAdapter(): LivewireAdapter
 {
-    protected function fortresses(): array
-    {
-        return [
-            Fortress::make()->livewire()->product()->default(),
-            Fortress::make()->livewire(views: 'guardian-tests::admin-auth')->product('admin')->path('admin'),
-        ];
-    }
-
-    protected function adapter(): LivewireAdapter
-    {
-        return app(LivewireAdapter::class);
-    }
-
-    public function test_a_page_uses_the_view_of_its_fortress_when_it_exists(): void
-    {
-        $this->get('/admin/login')->assertOk()->assertSee('ADMIN LOGIN VIEW');
-        $this->get('/login')->assertOk()->assertDontSee('ADMIN LOGIN VIEW');
-    }
-
-    public function test_a_page_the_folder_does_not_have_falls_back_to_the_bundled_view(): void
-    {
-        $admin = Guardian::getFortress('admin');
-
-        $this->assertSame('guardian-tests::admin-auth.login', $this->adapter()->viewFor('login', $admin));
-        $this->assertSame('guardian::sign-up', $this->adapter()->viewFor('sign-up', $admin));
-
-        $this->get('/admin/sign-up')->assertOk()->assertDontSee('ADMIN LOGIN VIEW')->assertSee('guardian test page: sign-up');
-    }
-
-    public function test_a_fortress_without_views_uses_the_bundled_ones(): void
-    {
-        $this->assertSame('guardian::login', $this->adapter()->viewFor('login', Guardian::getDefaultFortress()));
-    }
-
-    public function test_a_trailing_dot_in_the_folder_is_tolerated(): void
-    {
-        $fortress = Fortress::make()->livewire(views: 'guardian-tests::admin-auth.');
-
-        $this->assertSame('guardian-tests::admin-auth.login', $this->adapter()->viewFor('login', $fortress));
-    }
+    return app(LivewireAdapter::class);
 }
+
+test('a page uses the view of its fortress when it exists', function () {
+    $this->get('/admin/login')->assertOk()->assertSee('ADMIN LOGIN VIEW');
+    $this->get('/login')->assertOk()->assertDontSee('ADMIN LOGIN VIEW');
+});
+
+test('a page the folder does not have falls back to the guardian view', function () {
+    $admin = Guardian::getFortress('admin');
+
+    expect(livewireAdapter()->viewFor('login', $admin))->toBe('guardian-tests::admin-auth.login');
+    expect(livewireAdapter()->viewFor('register', $admin))->toBe('guardian::register');
+
+    $this->get('/admin/register')->assertOk()->assertDontSee('ADMIN LOGIN VIEW')->assertSee('guardian test page: register');
+});
+
+test('a fortress without views uses the bundled ones', function () {
+    expect(livewireAdapter()->viewFor('login', Guardian::getDefaultFortress()))->toBe('guardian::login');
+});
+
+test('a trailing dot in the folder is tolerated', function () {
+    $fortress = Fortress::make()->livewire(views: 'guardian-tests::admin-auth.');
+
+    expect(livewireAdapter()->viewFor('login', $fortress))->toBe('guardian-tests::admin-auth.login');
+});
