@@ -10,7 +10,7 @@ The pages of a logged-in user a fortress has, for a menu of your application (ea
 foreach (Guardian::getAuthenticatedPages() as $link) { ... }
 ```
 
-They are added with `authenticatedPage($page, $label, order: 100, isDangerous: false)` and removed with `withoutAuthenticatedPage($page)`. Guardian lists none itself: the plugins and the application add them, those of the plugins mostly by tens, like `update-password` of the account plugin at 10, after its profile at 5, and `delete-account` of the privacy plugin last, at 80. The label is translated when shown. Their pages use the [logged-in layout](fortresses.md#layouts) when their feature says so (`usesAuthenticatedLayout()`), like those of the plugins.
+They are added with `authenticatedPage($page, $label, order: 100, isDangerous: false)` and removed with `withoutAuthenticatedPage($page)`. Guardian lists none itself: the plugins and the application add them, each plugin saying in its docs the `order` of its pages (mostly by tens), so yours can go between them. The label is translated when shown. Their pages use the [logged-in layout](fortresses.md#layouts) when their feature says so (`usesAuthenticatedLayout()`), like those of the plugins.
 
 ## Routes of the application
 
@@ -26,7 +26,9 @@ Route::middleware(['web', ...Guardian::getFortress('admin')->getAuthenticatedMid
 
 ## Sessions
 
-Guardian's `AuthenticateSession` middleware logs a session out on its next request once the password changes elsewhere, or a [session check](writing-plugins.md#logging-in) of a plugin says so. The routes of the fortress have it, and so do yours with [`getAuthenticatedMiddleware()`](#routes-of-the-application). `getAuthenticateSessionMiddleware()` gives it with the fortress whose sessions to check (`AuthenticateSession` without a fortress id checks the default one), which is the current one for the rest of the request. The route must use the guard of that fortress: `AuthenticateSession:{id}` on a route of another guard throws a `GuardConfigurationException`, guests included, so the mistake shows while the route is written. On the routes of the fortress itself it uses the guard of the fortress, even with `Authenticate` removed:
+Guardian's `AuthenticateSession` middleware logs a session out on its next request once the password changes elsewhere, or a [session check](writing-plugins.md#logging-in) of a plugin says so. The routes of the fortress have it, and so do yours with [`getAuthenticatedMiddleware()`](#routes-of-the-application). `getAuthenticateSessionMiddleware()` gives it with the fortress whose sessions to check (`AuthenticateSession` without a fortress id checks the default one), which is the current one for the rest of the request.
+
+The route must use the guard of that fortress: `AuthenticateSession:{id}` on a route of another guard throws a `GuardConfigurationException`, guests included, so the mistake shows while the route is written. On the routes of the fortress itself it uses the guard of the fortress, even with `Authenticate` removed:
 
 ```php
 Route::middleware(['auth', Guardian::getAuthenticateSessionMiddleware()])->group(...);
@@ -85,7 +87,7 @@ Some account events change the security of an account, and are told to the user 
 - the application logs it out everywhere (`LoggedOutEverywhere`);
 - it is logged in from a device it never was, with the [devices plugin](https://github.com/datalogix/laravel-guardian-devices/blob/main/docs/devices.md) (`DeviceAccountEvent::LoggedInFromNewDevice`, recorded right after `LoggedIn`; neither kept nor told by default).
 
-They are recorded like any other, with `$fortress->recordAccountEvent($user, $type, $details, mailTo: null, notifyUser: true)` (or `Guardian::recordAccountEvent()` for the current fortress), even when no plugin sends them. `mailTo` is another address than the user's, like the one an event must go to when the user no longer has it, and `notifyUser: false` records one only to be kept: whoever notifies the user skips it. Without a plugin notifying the users, like the [notifications plugin](https://github.com/datalogix/laravel-guardian-notifications/blob/main/docs/notifications.md), whose fortresses `php artisan about` lists, a changed password goes unnoticed. Some add details:
+They are recorded like any other (see [recording one](writing-plugins.md#account-events)), even when no plugin sends them. Without a plugin notifying the users, like the [notifications plugin](https://github.com/datalogix/laravel-guardian-notifications/blob/main/docs/notifications.md), whose fortresses `php artisan about` lists, a changed password goes unnoticed. Some add details:
 
 - `count`: the failed logins (`LoginPaused`) or the sessions the plugins logged out (`LoggedOutEverywhere`);
 - `decay_seconds`: the seconds the failed logins were counted within, told in the language of the reader, like "1 hour" (`LoginPaused`; without it or `count`, or when either isn't a whole number or `decay_seconds` isn't above 0, the lines tell no numbers);
@@ -94,17 +96,7 @@ They are recorded like any other, with `$fortress->recordAccountEvent($user, $ty
 
 `LoggedOutEverywhere` leaves out `count` and `notes` when they are `0` or empty.
 
-An enum with such cases implements `SecurityEventType`, which extends `AccountEventType`, like `AccountEvent`. All its methods other than `isSecurityEvent()` only matter for the cases that are security events; the others answer neutrally (a short `label()`, no lines, off by default, no action). `label()` must not fall back on `describe()`, whose default is the label, or a case left out of both recurses forever:
-
-| Method                           |                                                                                                                                                                                                        |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `isSecurityEvent()`              | Whether the case changes the security of the account                                                                                                                                                   |
-| `label()`                        | What happened, in a few words, told to the user (the subject of the e-mail); `describe()` tells it for the history, and falls back on it by default                                                    |
-| `lines($details)`                | What happened, told to the user, with the details joined by the `time`, `ip` and `device`; it may run in a queued notification, where there is no fortress                                             |
-| `isNotifiedByDefault()`          | Whether it is worth telling by default: usually all but those the application causes, like `LoggedOutEverywhere`, unless the user must know, like an account deleted for being inactive                |
-| `isCausedByApplication()`        | Done to the user by the application, not something the user may not have done                                                                                                                          |
-| `isRecoverableByPasswordReset()` | Whether resetting the password takes the account back, when the user did not do it                                                                                                                     |
-| `action($details, $fortress)`    | A button of its own, like `['label' => ..., 'url' => ...]`: in place of resetting the password, or, when resetting would not help, next to asking to contact you, like a link undoing an e-mail change |
+An enum of a plugin with such cases implements `SecurityEventType` (see [account events of a plugin](writing-plugins.md#account-events)).
 
 ## Deleted users
 

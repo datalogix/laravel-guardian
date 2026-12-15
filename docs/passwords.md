@@ -8,9 +8,9 @@ Every preset has it: users type their identifier at `/forgot-password` (`Guardia
 ->passwordReset(revealsAccounts: true)
 ```
 
-A user the fortress [keeps out](fortresses.md#who-can-log-in) is answered like an identifier without an account. On `/reset-password`, unless accounts are revealed, an unknown identifier gets the same error as a wrong or expired link. Each page limits the attempts per IP on each identifier, 3 a minute on `/forgot-password` and 5 on `/reset-password` (`forgotPasswordMaxAttempts`, `resetPasswordMaxAttempts`), and, 10 times that, per IP whatever the identifier. `shouldRevealAccountsOnPasswordReset()` tells whether the fortress reveals accounts.
+A user the fortress [keeps out](fortresses.md#who-can-log-in) is answered like an identifier without an account. On `/reset-password`, unless accounts are revealed, an unknown identifier gets the same error as a wrong or expired link. Each page limits the attempts per IP on each identifier, 3 a minute on `/forgot-password` and 5 on `/reset-password` (`forgotPasswordMaxAttempts`, `resetPasswordMaxAttempts`, see [the options of each feature](fortresses.md#options-of-each-feature)), and, 10 times that, per IP whatever the identifier. `shouldRevealAccountsOnPasswordReset()` tells whether the fortress reveals accounts.
 
-The e-mail links to the fortress that sent it when it has a reset page and lets the user in: one whose users are of the model of the user, and that doesn't keep them out. Otherwise, like Laravel's own e-mail sent from elsewhere or one sent from the fortress of the admins to a customer, it links to the first fortress that has the page and lets the user in; when none does, to the one that sent it if it has the page, or else to the first that has it. Once the password is reset, the user is sent to `Guardian::getLoginUrl()`. Build the link yourself with `Guardian::getResetPasswordUrl($token, $user)`, `null` without the page. A user without a value for the identifier of the fortress throws an `IdentifierValueMissingException`.
+The e-mail opens the fortress that sent it, or another that lets the user in (see [links in e-mails](fortresses.md#links-in-e-mails)). For a user without a value for the identifier of the fortress, `Guardian::getResetPasswordUrl($token, $user)` throws an `IdentifierValueMissingException`. Once the password is reset, the user is sent to `Guardian::getLoginUrl()`.
 
 It uses the default password broker of `config/auth.php`. Each fortress can use another one, for a guard with its own users:
 
@@ -22,7 +22,7 @@ Fortress::make()->admin()->guard('admin')->passwordReset(passwordBroker: 'admins
 
 ## Password confirmation
 
-Every preset has it too: a page at `/confirm-password` (`Guardian::getConfirmPasswordUrl()`) that asks for the password again before a sensitive action. It allows 5 attempts a minute per user, from any IP address (`passwordConfirmation(maxAttempts: 10)` to change it). The plugins that ask for it need it: a fortress without `passwordConfirmation()` that enables one of them throws a `PasswordConfirmationConfigurationException` when the fortresses are validated.
+Every preset has it too: a page at `/confirm-password` (`Guardian::getConfirmPasswordUrl()`) that asks for the password again before a sensitive action. It allows 5 attempts a minute per user, from any IP address (`passwordConfirmation(maxAttempts: 10)` to change it, see [the options of each feature](fortresses.md#options-of-each-feature)). The plugins that ask for it need it: a fortress without `passwordConfirmation()` that enables one of them throws a `PasswordConfirmationConfigurationException` when the fortresses are validated.
 
 To ask for it on your own routes, use `Guardian::getPasswordConfirmationMiddleware()`. It returns `Datalogix\Guardian\Http\Middleware\RequirePassword:<fortress id>`, which sends users who haven't confirmed recently to the page of that fortress (a JSON request gets a 423, as with Laravel's `password.confirm`), or `null` without `passwordConfirmation()`:
 
@@ -72,16 +72,4 @@ try {
 
 ## Password update
 
-The page where logged-in users change their password comes with the [account plugin](https://github.com/datalogix/laravel-guardian-account/blob/main/docs/account.md).
-
-A plugin that changes the password itself validates it with `Support\Security\NewPasswordRules::forForm()` and saves it with `saveNewPassword($user, $password)` of `Actions\Concerns\SavesNewPassword`. Like a password reset, it logs the other sessions out, records a [security event](users.md#security-events) and dispatches `PasswordChanged`, but keeps this browser logged in. It refuses the current password with `PasswordChangeException::samePassword()`.
-
-For a plugin doing the rest itself, the steps of `saveNewPassword()` are there one by one:
-
-- `storePassword($user, $password, $attributes, $reason)` only saves it, with the hooks of the plugins and a new remember token, which ends the "remember me" of every browser, this one included (`Support\Session\RememberedBrowser::keep($user)` gives it back). Neither `$attributes` nor a hook replaces the password column. Call it inside `Guardian::wrapInDatabaseTransaction()`, as the plugins may refuse the password once its hooks ran.
-- `validateNewPassword($user, $password, $fortress)` checks the rules of the user's other fortresses (the current fortress by default). Call it before the transaction, so no rule (like a lookup of leaked passwords) keeps one open, and pass the fortresses it returns as `storePassword(..., fortresses: $fortresses)`; without them, `storePassword()` checks the rules itself.
-- Once it is saved, `completePasswordChange($user, $type, $fortress)` dispatches `RevokingAccess` and `PasswordChanged` and records the account event `$type`.
-
-The [plugins](writing-plugins.md#logging-in) may refuse the new password or add rules to it, like a policy for passwords: `savingPassword()` gets `change`, or the `reason:` given to `saveNewPassword()`, like `expired`.
-
-With `hashing.driver` set to `bcrypt`, `NewPasswordRules::forForm()` refuses a password longer than 72 bytes, as bcrypt ignores what follows.
+The page where logged-in users change their password comes with the [account plugin](https://github.com/datalogix/laravel-guardian-account/blob/main/docs/account.md). A plugin changing the password itself uses the helpers of [writing a plugin](writing-plugins.md#passwords).

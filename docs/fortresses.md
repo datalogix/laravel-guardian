@@ -32,11 +32,7 @@ Fortress::make()->product()->default()->emailVerification(isRequired: false);
 Fortress::make()->basic()->passwordReset(forgotPasswordRouteAction: false, resetPasswordRouteAction: false);
 ```
 
-Presets configure only Guardian: they add no middleware and no [plugin](plugins.md). Plugins are added with `plugin()`, with their own options:
-
-```php
-Fortress::make()->product()->default()->plugin(PlansPlugin::make(trial: true));
-```
+Presets configure only Guardian: they add no middleware and no plugin (see [using a plugin](plugins.md#using-a-plugin)).
 
 Each feature method, each preset and the other fluent methods (`guard()`, `path()`, `domain()`, `identifierType()`, `layout()`...) change only what they pass: an option left out, or `null`, keeps its current value. So the order doesn't matter: a preset after configuring keeps what was set, and a feature turned off before it stays off. `id()` and `path()` win over the preset, before or after it:
 
@@ -67,7 +63,10 @@ Fortress::make()->basic('customers');
 Fortress::make()->id('customers')->login()->logout();
 ```
 
-An id has only letters, digits, `-` and `_`, as it goes into route names and middleware parameters. The id `guard` is reserved: Guardian keeps what the fortresses of a guard share in the session under `guardian.guard.`, beside the `guardian.{id}.` of each fortress. A `FortressIdConfigurationException` is thrown when an id is longer than 20 characters, has other characters or is reserved, or a fortress is registered without any; two fortresses with the same id throw a `FortressRegistryConfigurationException`. A preset gives its id only while the fortress has none, and `id()`, like the id passed to a preset, replaces the one set before.
+- An id has only letters, digits, `-` and `_`, as it goes into route names and middleware parameters.
+- The id `guard` is reserved: Guardian keeps what the fortresses of a guard share in the session under `guardian.guard.`, beside the `guardian.{id}.` of each fortress.
+- A preset gives its id only while the fortress has none, and `id()`, like the id passed to a preset, replaces the one set before.
+- A wrong id, a fortress without any and two fortresses with the same id throw (see [errors](#errors)).
 
 Exactly one fortress is the default, or booting throws a `FortressRegistryConfigurationException`. The route names of its pages start with `auth.` (`auth.login`, `auth.logout`...), while the others get `guardian.{id}.` in front (`guardian.admin.auth.login`). Without `default()`, the fortress whose id is `default` is the default one (`basic()`, but not `basic('customers')`), so a fortress of another preset or id needs `default()` when no other is, and `default(false)` turns it off. `default()` also takes a closure, given the fortress and read once the fortress is registered:
 
@@ -165,32 +164,27 @@ After logging in, users go to the page they asked for, or to the home URL: by de
 
 Like the other options, `null` keeps the one set before; `withoutHomeUrl()` goes back to the path of the fortress.
 
+### Links in e-mails
+
+The links Guardian e-mails, to reset a password or to verify an e-mail, open the fortress that sent them when it has that page and lets the user in: its users are of the model of the user, and it doesn't keep them out.
+
+Otherwise, like Laravel's own e-mail sent from elsewhere, or one sent from the fortress of the admins to a customer, they open the first fortress that has the page and lets the user in. When none does, they open the one that sent them if it has the page, or else the first that has it.
+
+Build them yourself with `Guardian::getResetPasswordUrl($token, $user)` and `Guardian::getVerifyEmailUrl($user)`, `null` without the page.
+
 ## Pages and routes
 
-Most features take the same options to change their page:
+Each feature is turned on, and configured, by its method. Most take the same options to change their page:
 
-- `routeAction`: the controller or Livewire component of the page, or `false` to turn the page off. A page turned off stays off when the method is called again without it: to turn it back on, give the controller or component. A Livewire component may extend the bundled one, like `Datalogix\Guardian\Framework\Livewire\Pages\Login`: its `mount()` and `submit()` declare no return type, so an override may leave it out too;
-- `routeSlug`: its path (`login`, `forgot-password`...);
-- `routeName`: its route name;
-- `response`: the `Responsable` returned once the action of the page is done, like `LoginResponse` (listed below), or a closure returning the class or an instance;
-- `maxAttempts`: how many attempts each minute, or `false` (or anything below 1) for no limit. On a page with a form it counts the attempts of its action; on `logout()` and the verify link of `emailVerification()`, the requests;
-- `layout`: the layout of the page (Livewire only, see [Layouts](#layouts));
-- `aliases` (on `login()`, `registration()`, `logout()` and `passwordConfirmation()`, `forgotPasswordAliases` on `passwordReset()` and `promptAliases` on `emailVerification()`; not the reset-password page nor the verify link, whose signed URLs a redirect from another path would break): other paths that redirect to the page, keeping the query, like `['sign-in']` for `/login`. None by default. The redirect is a 307, so a post to the alias of `logout()` stays a post; an alias on the path of another page fails like two pages on one path, and one on its own path throws a `FeatureConfigurationException`. A feature of a plugin takes them through `configure(aliases: [...])`.
+- `routeAction`: the controller or Livewire component of the page, or `false` to turn the page off. A page turned off stays off when the method is called again without it: to turn it back on, give the controller or component. A Livewire component may extend the bundled one, like `Datalogix\Guardian\Framework\Livewire\Pages\Login`: its `mount()` and `submit()` declare no return type, so an override may leave it out too.
+- `routeSlug`: its path (`login`, `forgot-password`...).
+- `routeName`: its route name.
+- `response`: the `Responsable` returned once the action of the page is done, like `LoginResponse` (listed below), or a closure returning the class or an instance.
+- `maxAttempts`: how many attempts each minute, or `false` (or anything below 1) for no limit. On a page with a form it counts the attempts of its action; on `logout()` and the verify link of `emailVerification()`, the requests.
+- `layout`: the layout of the page (Livewire only, see [Layouts](#layouts)).
+- `aliases`: other paths that redirect to the page, keeping the query, like `['sign-in']` for `/login`. None by default.
 
-`logout()` has no `layout`, as it shows no page, nor has the verify link of `emailVerification()`.
-
-By default, the features take these paths and route names; on a fortress that isn't the default, or with several domains, the names get a prefix (see [Id, default and guard](#id-default-and-guard) and [Domains and paths](#domains-and-paths)):
-
-| Feature                  | Paths                                                                | Route names                                                        |
-| ------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `login()`                | `login`                                                              | `auth.login`                                                       |
-| `registration()`         | `register`                                                           | `auth.register`                                                    |
-| `logout()`               | `logout`                                                             | `auth.logout`                                                      |
-| `passwordReset()`        | `forgot-password`, `reset-password/{token?}`                         | `auth.password.forgot`, `auth.password.reset`                      |
-| `passwordConfirmation()` | `confirm-password`                                                   | `auth.password.confirm`                                            |
-| `emailVerification()`    | `email-verification/prompt`, `email-verification/verify/{id}/{hash}` | `auth.email-verification.prompt`, `auth.email-verification.verify` |
-
-Features with two pages prefix them, like `passwordReset(forgotPasswordRouteSlug: ..., resetPasswordRouteSlug: ...)` or `emailVerification(promptRouteSlug: ..., verifyRouteSlug: ...)`:
+A feature with two pages prefixes them with the name of the page, like `passwordReset(forgotPasswordRouteSlug: ..., resetPasswordRouteSlug: ...)` or `emailVerification(promptRouteSlug: ..., verifyRouteSlug: ...)`:
 
 ```php
 ->login(routeSlug: 'enter', maxAttempts: 10)
@@ -198,9 +192,36 @@ Features with two pages prefix them, like `passwordReset(forgotPasswordRouteSlug
 ->logout(aliases: ['sign-out'])
 ```
 
+### Options of each feature
+
+The paths, route names and limits by default, and the options each feature has besides those above. On a fortress that isn't the default, or with several domains, the route names get a prefix (see [Id, default and guard](#id-default-and-guard) and [Domains and paths](#domains-and-paths)):
+
+| Method                   | Paths                                                                | Route names                                                        | `maxAttempts` (a minute)                                        | Its own options                                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `login()`                | `login`                                                              | `auth.login`                                                       | 5, per IP address and identifier                                | `maxAttemptsPerAccount` (`false`: no limit per account) and `accountDecaySeconds` (`3600`), see [failed attempts](login.md#failed-attempts)              |
+| `registration()`         | `register`                                                           | `auth.register`                                                    | 2                                                               | Fields of your own with `registrationField()`, see [registration](login.md#registration)                                                                 |
+| `logout()`               | `logout`                                                             | `auth.logout`                                                      | `false`                                                         | No `layout`, as it shows no page                                                                                                                         |
+| `passwordReset()`        | `forgot-password`, `reset-password/{token?}`                         | `auth.password.forgot`, `auth.password.reset`                      | 3 (`forgotPasswordMaxAttempts`), 5 (`resetPasswordMaxAttempts`) | `passwordBroker` (`null`: the default one) and `revealsAccounts` (`false`), see [password reset](passwords.md#password-reset); no `resetPasswordAliases` |
+| `passwordConfirmation()` | `confirm-password`                                                   | `auth.password.confirm`                                            | 5, per user                                                     | `middlewareName` (Guardian's `RequirePassword`), see [password confirmation](passwords.md#password-confirmation)                                         |
+| `emailVerification()`    | `email-verification/prompt`, `email-verification/verify/{id}/{hash}` | `auth.email-verification.prompt`, `auth.email-verification.verify` | 5 (`promptMaxAttempts`, per user), 5 (`verifyMaxAttempts`)      | `isRequired` (`true`), see [e-mail verification](login.md#e-mail-verification); no `verifyLayout` nor `verifyAliases`                                    |
+
+About `aliases`:
+
+- The reset-password page and the verify link take none: a redirect from another path would break their signed URLs.
+- The redirect is a 307, so a post to the alias of `logout()` stays a post.
+- An alias on the path of another page fails like two pages on one path, and one on its own path throws a `FeatureConfigurationException`.
+- A feature of a plugin takes them through `configure(aliases: [...])`.
+
 A `response` of your own can flash a message with `Datalogix\Guardian\Support\Status::flash('Welcome back, :name!', 'success', ['name' => $user->name])`. The message is a translation key, translated by the front-end adapter: don't pass it through `__()`, and give its placeholders as the third argument. A line with plural forms is the exception: choose it with `trans_choice()` first, as `EmailVerificationPromptResponse` does, since `__()` has no plural and leaves an already translated line as it is.
 
-The responses are in `Datalogix\Guardian\Http\Responses`: `LoginResponse` and `RegisterResponse` send the user to the page of the first unmet [logged-in requirement](writing-plugins.md#logging-in), or else the intended page; `ForgotPasswordResponse` flashes the status (`danger` when a fortress revealing accounts found none, or a link was asked for too soon) and goes back to the forgot-password page; `ResetPasswordResponse` flashes it and goes where users log in; `ConfirmPasswordResponse` and `VerifyEmailResponse` go to the intended page; `EmailVerificationPromptResponse` flashes whether the link was sent, or how long to wait, and returns `null`, which stays on the page; `LogoutResponse` goes where users log in. Without an intended page, or a place to log in, they go home.
+The responses are in `Datalogix\Guardian\Http\Responses`. Without an intended page, or a place to log in, they go home:
+
+- `LoginResponse` and `RegisterResponse` send the user to the page of the first unmet [logged-in requirement](writing-plugins.md#logging-in), or else the intended page.
+- `ForgotPasswordResponse` flashes the status (`danger` when a fortress revealing accounts found none, or a link was asked for too soon) and goes back to the forgot-password page.
+- `ResetPasswordResponse` flashes it and goes where users log in.
+- `ConfirmPasswordResponse` and `VerifyEmailResponse` go to the intended page.
+- `EmailVerificationPromptResponse` flashes whether the link was sent, or how long to wait, and returns `null`, which stays on the page.
+- `LogoutResponse` goes where users log in.
 
 ### Actions
 
@@ -223,11 +244,15 @@ $this->app->bind(Register::class, MyRegister::class);
 | the verify link             | `VerifyEmail`           | `(EmailVerificationRequest $request)`                                                                                                                                        |
 | `logout`                    | `Logout`                | `()`                                                                                                                                                                         |
 
-Each page has a URL helper named after its feature, `get{Feature}Url()`, `null` when the page is off: `Guardian::getLoginUrl()`, `getLogoutUrl()`, `getRegisterUrl()`, `getForgotPasswordUrl()`, `getConfirmPasswordUrl()` and `getEmailVerificationPromptUrl()`; a plugin names its own the same way, like `PlansPlugin::get()->getPlanChoiceUrl()`. The links e-mailed to a user are built for that user, with `getResetPasswordUrl($token, $user)` and `getVerifyEmailUrl($user)`. `Guardian::getLoginUrl()` is where to send guests: the login page, or, when it is off, the first [fallback of a plugin](writing-plugins.md#logging-in).
+Each page has a URL helper named after its feature, `get{Feature}Url()`, `null` when the page is off: `Guardian::getLoginUrl()`, `getLogoutUrl()`, `getRegisterUrl()`, `getForgotPasswordUrl()`, `getConfirmPasswordUrl()` and `getEmailVerificationPromptUrl()`; a plugin names its own the same way, like `PlansPlugin::get()->getPlanChoiceUrl()`. The links e-mailed to a user are built for that user (see [links in e-mails](#links-in-e-mails)). `Guardian::getLoginUrl()` is where to send guests: the login page, or, when it is off, the first [fallback of a plugin](writing-plugins.md#logging-in).
 
 Laravel's `auth` middleware sends guests to the `login` route, which Guardian doesn't define. While the application has none, Guardian sends them to the `getLoginUrl()` of a fortress of the guard the route authenticates with, like the `admin` fortress for `auth:admin` (the current fortress first, when several share that guard), or else of the current or default fortress. A destination the application gives, like `redirectGuestsTo()` in `bootstrap/app.php` or a route named `login`, wins.
 
-The logout route accepts any method, GET included, so a plain link logs out. A GET (or HEAD) skips the CSRF check that a POST, like a form with `@csrf`, gets: a GET from another site can log users out. It logs out only a user logged in to that fortress (with Inertia, it also clears the encrypted history; a logout made by an Inertia request becomes a full page visit), then sends them where users log in: a guest there keeps the session of another fortress, and only a login left waiting on a step of that fortress starts over. To accept POST only, give `logout()` a controller that refuses the others:
+The logout route accepts any method, GET included, so a plain link logs out. A GET (or HEAD) skips the CSRF check that a POST, like a form with `@csrf`, gets: a GET from another site can log users out.
+
+It logs out only a user logged in to that fortress, then sends them where users log in: a guest there keeps the session of another fortress, and only a login left waiting on a step of that fortress starts over. With Inertia, it also clears the encrypted history, and a logout made by an Inertia request becomes a full page visit.
+
+To accept POST only, give `logout()` a controller that refuses the others:
 
 ```php
 use Datalogix\Guardian\Http\Controllers\LogoutController;
@@ -257,7 +282,14 @@ The callbacks run while the routes of the fortress are kept apart from those of 
 
 ## Middleware
 
-Every route of a fortress gets the `guardian.middleware` config (`['web']`), then the ones of `middleware()`. The logged-in pages also get the middleware of `authenticatedMiddleware($name, $middleware)`, kept in order by name: Guardian's `Authenticate` (`authenticate`) and `AuthenticateSession` (`authenticate-session`), then the [logged-in requirements](writing-plugins.md#logging-in) (`authenticated-requirements`), like the e-mail verification. A new one goes last, after the requirements, unless `before` or `after` places it, like `before: 'authenticated-requirements'` for a check of the application that runs before them, on the exempt pages too (see [plugins](writing-plugins.md#logging-in)); one of the same name takes the place of the first, and `withoutAuthenticatedMiddleware($name)` removes one. Placing one next to a name the fortress never had throws a `MiddlewareConfigurationException`, and so does replacing or removing `authenticated-requirements`: each requirement is removed with `withoutAuthenticatedRequirement($name)` (the e-mail verification with `emailVerification(isRequired: false)`). `withoutMiddleware()` removes any middleware, from both, but the requirements and the persistent middleware:
+Every route of a fortress gets the `guardian.middleware` config (`['web']`), then the ones of `middleware()`.
+
+The logged-in pages also get the middleware of `authenticatedMiddleware($name, $middleware)`, kept in order by name: Guardian's `Authenticate` (`authenticate`) and `AuthenticateSession` (`authenticate-session`), then the [logged-in requirements](writing-plugins.md#logging-in) (`authenticated-requirements`), like the e-mail verification.
+
+- A new one goes last, after the requirements, unless `before` or `after` places it, like `before: 'authenticated-requirements'` for a check of the application that runs before them, on the exempt pages too (see [plugins](writing-plugins.md#logging-in)).
+- One of the same name takes the place of the first, and `withoutAuthenticatedMiddleware($name)` removes one.
+- Placing one next to a name the fortress never had throws a `MiddlewareConfigurationException`, and so does replacing or removing `authenticated-requirements`: each requirement is removed with `withoutAuthenticatedRequirement($name)` (the e-mail verification with `emailVerification(isRequired: false)`).
+- `withoutMiddleware()` removes any middleware, from both, but the requirements and the persistent middleware:
 
 ```php
 ->middleware([HandleInertiaRequests::class])
@@ -284,9 +316,17 @@ Give it before the fortress is registered, in the chain or in a plugin's `regist
 Fortress::make()->livewire(views: 'admin.auth')->admin();
 ```
 
-The bundled views and layouts come in two sets: built with `datalogix/tallkit` when it is installed, and in plain Blade otherwise. `LivewireAdapter::useTallkit(false)` in the `register()` of a provider keeps the plain Blade set with tallkit installed (`true` only with tallkit installed, to undo a `false`, like in tests; `null` detects it again). The plain Blade ones (`resources/views/blade`) have the markup and the Tailwind classes of the Inertia pages: add the folder of the views to the sources of Tailwind (`@source "../../vendor/datalogix/laravel-guardian*/**/*.blade.php";`) and give its entry point to `guardian.livewire.assets` (`['resources/css/app.css']`), which their layouts load with `@vite` once built (`npm run build`, or while `npm run dev` runs: until then the pages show unstyled); or publish them and style them your way. The mask of an identifier (like a CPF's) is applied with the `x-mask` of Alpine, which Livewire brings.
+The bundled views and layouts come in two sets: built with [`datalogix/tallkit`](https://github.com/datalogix/tallkit) when it is installed, and in plain Blade otherwise. `LivewireAdapter::useTallkit(false)` in the `register()` of a provider keeps the plain Blade set with tallkit installed (`true` only with tallkit installed, to undo a `false`, like in tests; `null` detects it again). Publish them (`--tag=guardian-views`) to write your own.
 
-**Inertia** ships default pages for Vue and React. Add your `HandleInertiaRequests` middleware and publish the pages:
+The plain Blade ones (`resources/views/blade`) have the markup and the Tailwind classes of the Inertia pages, so they need your Tailwind build, or to be published and styled your way:
+
+1. Add the folder of the views to the sources of Tailwind, in your CSS: `@source "../../vendor/datalogix/laravel-guardian*/**/*.blade.php";`.
+2. Publish the config (`--tag=guardian-config`) and give your entry point to `guardian.livewire.assets`, like `['resources/css/app.css']`: their layouts load it with `@vite`.
+3. Build your assets (`npm install && npm run build`, or keep `npm run dev` running): until then the pages show unstyled.
+
+The mask of an identifier (like a CPF's) is applied with the `x-mask` of Alpine, which Livewire brings.
+
+**Inertia** ships default pages for Vue and React, for an application where Inertia is already set up (root view and client entry). Choose it (`GUARDIAN_FRAMEWORK=inertia`, or `->inertia()` on a fortress), add your `HandleInertiaRequests` middleware and publish the pages:
 
 ```php
 Fortress::make()->inertia()->product()->default()->middleware([HandleInertiaRequests::class]);
@@ -296,7 +336,7 @@ Fortress::make()->inertia()->product()->default()->middleware([HandleInertiaRequ
 php artisan vendor:publish --tag=guardian-inertia-vue    # or guardian-inertia-react
 ```
 
-They are published to `resources/js/pages/Guardian`, and need `@inertiajs/vue3` or `@inertiajs/react` 2 or 3, with Vue 3.5 or React 19.
+They are published to `resources/js/pages/Guardian` (the versions they need are in [Installation](installation.md)).
 
 The components are `Guardian/Login`, `Guardian/Register`... Change the folder with `folder`, or name the component of some pages with `pages`, by their [keys](#page-keys):
 
@@ -346,30 +386,63 @@ On every request to one of its routes, before the page runs, a fortress dispatch
 Guardian::serving(fn (ServingGuardian $event) => View::share('brand', $event->fortress->getId()));
 ```
 
-When the application boots, before any fortress does, Guardian checks them all and throws on a configuration that can't work. In the terminal it checks them in every command but those that repair or set up the application (`config:*`, `cache:clear`, `optimize:clear`, `route:clear`, `view:clear`, `package:discover`, `vendor:publish`); on the web, only while developing (`app.debug` on, or an environment other than `production`) and without cached routes, which `route:cache` checked:
+When the application boots, before any fortress does, Guardian checks them all and throws on a configuration that can't work:
 
-- `FortressRegistryConfigurationException`: no fortress was registered (not in the terminal, so Artisan still runs right after installing), or no default fortress or several;
-- `RouteConfigurationException`: a domain that isn't a bare host (with a scheme, a port, a path or parameters) or is given twice;
-- `GuardConfigurationException`: the guard isn't in `auth.guards`, the guard of a fortress logging users in (login, registration, or a plugin with `fallbackLoginUrl()`) doesn't keep them in the session;
-- `PasswordResetConfigurationException`: the `passwordBroker` of `passwordReset()` isn't in `auth.passwords` (the default one included), or its provider isn't the one of the guard;
-- `FrameworkConfigurationException`: the package of the front-end isn't installed, a feature has no page in the front-end, or an Inertia fortress sets a layout;
-- `EmailVerificationConfigurationException`: e-mail verification is required while its prompt or verify page is off, or a fortress that creates users (registration, or a plugin with `createsUsersWhen()`) of a `MustVerifyEmail` model has no `emailVerification()`, while Laravel's `SendEmailVerificationNotification` listener would e-mail them a link to it;
-- `PluginConfigurationException`: the same instance of a plugin is given to two fortresses (make one per fortress);
-- `AuthenticationStepConfigurationException`: fortresses share a guard but not their authentication steps, or the same instance of an authentication step is given to two fortresses, or under two names in one fortress (make one per fortress and name: a step keeps the fortress it was made with);
-- `PrunableConfigurationException`: two fortresses have prunables of the same name but different classes, or of one class configured differently;
-- `LoginConfigurationException`: fortresses of the same users and guard with a login page pause accounts with another `maxAttemptsPerAccount` or `accountDecaySeconds`, or one of them doesn't pause them, while they share the pause;
-- `PasswordConfirmationConfigurationException`: a plugin turns on a page that asks for the password to be confirmed first, like changing the e-mail, on a fortress without `passwordConfirmation()`, or a fortress whose guard is not the default one asks for it with Laravel's `password.confirm` (or another middleware than Guardian's), whose confirmation every guard shares;
-- `FeatureConfigurationException`: two features have the same page key;
-- `IdentifierConfigurationException`: the `mask` of the `field()` of the identifier has no token (`9`, `a` or `*`), like the name of a tallkit preset;
-- `IdentifierConfigurationException`, only in the terminal and not in `migrate*` and `db:*`, whose migrations may add the column: the users table has no column for the identifier of the fortress, or, when the identifier isn't the e-mail, no `email` column while a feature sends e-mails (registration, password reset, the verify page of e-mail verification, or a plugin with `sendsEmailsWhen()`).
+- In the terminal, in every command but those that repair or set up the application (`config:*`, `cache:clear`, `optimize:clear`, `route:clear`, `view:clear`, `package:discover`, `vendor:publish`).
+- On the web, only while developing (`app.debug` on, or an environment other than `production`) and without cached routes, which `route:cache` checked.
 
-Some are thrown as soon as the fortress is configured: an `IdentifierConfigurationException` for an `identifierType()` given a value no registered identifier has, a `LoginConfigurationException` for an `accountDecaySeconds` below 1, a `RegistrationConfigurationException` for a registration field whose name is empty or has `.` or `*`, an `AuthenticationStepConfigurationException` for an `authenticationStepTimeoutSeconds()` below 1 or a step placed `before` or `after` one the fortress never had (an `AuthenticatedRequirementConfigurationException` for a requirement), and a `FeatureConfigurationException` for a feature added twice, a class given to `feature()` that isn't a feature or extends one of Guardian's (use `replaceFeature()`), a replacement that doesn't extend the feature it replaces, or an instance of a feature replaced with `replaceFeature()` that isn't of the replacement; `getFeature()` throws one for a feature the fortress doesn't have.
-
-Two fortresses with the same id throw a `FortressRegistryConfigurationException` as soon as the second is registered, in every environment, and so does a fortress without a front-end of its own (`livewire()` or `inertia()`) while `guardian.framework` isn't one, with a `FrameworkConfigurationException`. Others are thrown whenever the routes are registered (so in production too, without `route:cache`): a `FortressRegistryConfigurationException` when two fortresses register the same route (method, domain and path: give one its own `path()` or `domain()`); and a `RouteConfigurationException` when a fortress registers the same route or route name twice (give one its own `routeSlug:`, or `routeName:` for a name), or takes the method, domain and path of a route the application registered before it (give the fortress its own `path()` or `domain()`, or move the route of the application) or its name (rename the route of the application).
+Some errors are thrown sooner: as soon as the fortress is configured, or registered. Others are thrown whenever the routes are registered, so in production too, without `route:cache`.
 
 Creating an account (registration) and saving a new password run in a database transaction, on the connection of the user model. When `guardian.database_connection` is another connection, both get a transaction and a failure rolls both back, but they commit one after the other, not atomically. Turn it off with `databaseTransactions(false)`, or a closure read each time, which gets the fortress. A plugin saving data with the user runs it in the same way with `$fortress->wrapInDatabaseTransaction(fn () => ...)`.
 
-Registering an enum of account events or identifiers that doesn't implement the contract, isn't backed by strings, or whose value another one has, throws an `EnumRegistrationConfigurationException`; a migration finding a table of its name without its columns, or a migration adding user columns not finding a users table, a `TableConfigurationException`. Every exception of Guardian extends `Datalogix\Guardian\Exceptions\GuardianException`, and those of a configuration that cannot work, like all of the above, extend `ConfigurationException`. The errors of the forms are the exception: they extend Laravel's `ValidationException`, to show under their field (`LoginException`, `RegistrationException`, `PasswordResetException`, `PasswordConfirmationException` and `PasswordChangeException`). A plugin added twice to a fortress, or given positional arguments in `make()`, which the container would drop, throws a `PluginConfigurationException` at once. `Guardian::forgetUser()` given a user that was never saved throws an `UnsavedUserException`. Of the errors of the forms, only `PasswordConfirmationException` and `PasswordChangeException` can be extended, for the plugins: their factories return the class they are called on, with the message under `password` (`PasswordChangeException::rateLimited($seconds, $field)` takes another field, like `current_password`), and a refusal for a password not confirmed recently extends `PasswordConfirmationException`, so `Guardian::redirectToPasswordConfirmation()` takes it. The other concrete exceptions are `final`.
+### Errors
+
+Every exception of Guardian extends `Datalogix\Guardian\Exceptions\GuardianException`, and those of a configuration that cannot work, like all of those below, extend `ConfigurationException`. The column "When" tells when each is thrown: on boot (the checks above), when the fortress is configured, when it is registered, or when the routes are registered.
+
+| Exception                                        | Thrown for                                                                                                                                                                                                                                                                                                                 | When                                                        |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `FortressRegistryConfigurationException`         | No fortress was registered (not in the terminal, so Artisan still runs right after installing), or no default fortress or several                                                                                                                                                                                          | On boot                                                     |
+| `FortressRegistryConfigurationException`         | Two fortresses with the same id, or a fortress registered once the application booted (it would have no routes)                                                                                                                                                                                                            | Registered, in every environment                            |
+| `FortressRegistryConfigurationException`         | Two fortresses register the same route (method, domain and path): give one its own `path()` or `domain()`                                                                                                                                                                                                                  | Routes                                                      |
+| `FortressRegistryConfigurationException`         | `Guardian::getFortress()` given an id nobody registered                                                                                                                                                                                                                                                                    | Called                                                      |
+| `FortressIdConfigurationException`               | An id longer than 20 characters, with other characters than letters, digits, `-` and `_`, or reserved (`guard`), or a fortress registered without any                                                                                                                                                                      | Configured or registered                                    |
+| `RouteConfigurationException`                    | A domain that isn't a bare host (with a scheme, a port, a path or parameters) or is given twice                                                                                                                                                                                                                            | On boot                                                     |
+| `RouteConfigurationException`                    | A fortress registers the same route or route name twice (give one its own `routeSlug:`, or `routeName:`), or takes the method, domain and path of a route the application registered before it (give the fortress its own `path()` or `domain()`, or move the route) or its name (rename the route)                        | Routes                                                      |
+| `GuardConfigurationException`                    | A guard name longer than 20 characters                                                                                                                                                                                                                                                                                     | Configured                                                  |
+| `GuardConfigurationException`                    | The guard isn't in `auth.guards`, or the guard of a fortress logging users in (login, registration, or a plugin with `fallbackLoginUrl()`) doesn't keep them in the session                                                                                                                                                | On boot                                                     |
+| `PasswordResetConfigurationException`            | The `passwordBroker` of `passwordReset()` isn't in `auth.passwords` (the default one included), or its provider isn't the one of the guard                                                                                                                                                                                 | On boot                                                     |
+| `FrameworkConfigurationException`                | The package of the front-end isn't installed, a feature has no page in the front-end, or an Inertia fortress sets a layout                                                                                                                                                                                                 | On boot                                                     |
+| `FrameworkConfigurationException`                | A fortress without a front-end of its own (`livewire()` or `inertia()`) while `guardian.framework` isn't one, or a persistent middleware added once the fortress is registered                                                                                                                                             | Registered                                                  |
+| `FrameworkConfigurationException`                | A path given to `registerPageLines()` that doesn't exist (a file that isn't a JSON list of lines throws on the first page shown)                                                                                                                                                                                           | Configured                                                  |
+| `EmailVerificationConfigurationException`        | E-mail verification is required while its prompt or verify page is off, or a fortress that creates users (registration, or a plugin with `createsUsersWhen()`) of a `MustVerifyEmail` model has no `emailVerification()`, while Laravel's `SendEmailVerificationNotification` listener would e-mail them a link to it      | On boot                                                     |
+| `PluginConfigurationException`                   | The same instance of a plugin is given to two fortresses (make one per fortress)                                                                                                                                                                                                                                           | On boot                                                     |
+| `PluginConfigurationException`                   | A plugin added twice to a fortress, or two with the same ID, or given positional arguments in `make()`, which the container would drop                                                                                                                                                                                     | Configured                                                  |
+| `AuthenticationStepConfigurationException`       | Fortresses share a guard but not their authentication steps, or the same instance of a step is given to two fortresses, or under two names in one (make one per fortress and name: a step keeps the fortress it was made with)                                                                                             | On boot                                                     |
+| `AuthenticationStepConfigurationException`       | An `authenticationStepTimeoutSeconds()` below 1, or a step placed `before` or `after` one the fortress never had                                                                                                                                                                                                           | Configured                                                  |
+| `AuthenticatedRequirementConfigurationException` | A requirement placed `before` or `after` one the fortress never had                                                                                                                                                                                                                                                        | Configured                                                  |
+| `MiddlewareConfigurationException`               | Middleware placed next to a name the fortress never had, `authenticated-requirements` replaced or removed, or `isPersistent` given to `authenticatedMiddleware()` with a closure                                                                                                                                           | Configured                                                  |
+| `PrunableConfigurationException`                 | Two fortresses have prunables of the same name but different classes, or of one class configured differently                                                                                                                                                                                                               | On boot                                                     |
+| `LoginConfigurationException`                    | Fortresses of the same users and guard with a login page pause accounts with another `maxAttemptsPerAccount` or `accountDecaySeconds`, or one of them doesn't pause them, while they share the pause                                                                                                                       | On boot                                                     |
+| `LoginConfigurationException`                    | An `accountDecaySeconds` below 1                                                                                                                                                                                                                                                                                           | Configured                                                  |
+| `PasswordConfirmationConfigurationException`     | A plugin turns on a page that asks for the password to be confirmed first, like changing the e-mail, on a fortress without `passwordConfirmation()`, or a fortress whose guard is not the default one asks for it with Laravel's `password.confirm` (or another middleware than Guardian's)                                | On boot                                                     |
+| `RegistrationConfigurationException`             | A registration field whose name is empty or has `.` or `*`                                                                                                                                                                                                                                                                 | Configured                                                  |
+| `FeatureConfigurationException`                  | Two features have the same page key                                                                                                                                                                                                                                                                                        | On boot                                                     |
+| `FeatureConfigurationException`                  | A feature added twice, a class given to `feature()` that isn't a feature or extends one of Guardian's (use `replaceFeature()`), a replacement that doesn't extend the feature it replaces, an instance replaced with `replaceFeature()` that isn't of the replacement, or `getFeature()` for one the fortress doesn't have | Configured                                                  |
+| `IdentifierConfigurationException`               | An `identifierType()` given a value no registered identifier has                                                                                                                                                                                                                                                           | Configured                                                  |
+| `IdentifierConfigurationException`               | The `mask` of the `field()` of the identifier has no token (`9`, `a` or `*`), like the name of a tallkit preset                                                                                                                                                                                                            | On boot                                                     |
+| `IdentifierConfigurationException`               | The users table has no column for the identifier of the fortress, or, when the identifier isn't the e-mail, no `email` column while a feature sends e-mails (registration, password reset, the verify page of e-mail verification, or a plugin with `sendsEmailsWhen()`)                                                   | On boot, only in the terminal, not in `migrate*` and `db:*` |
+| `EnumRegistrationConfigurationException`         | An enum of account events or identifiers that doesn't implement the contract, isn't backed by strings, or whose value another one has                                                                                                                                                                                      | Registered                                                  |
+| `TableConfigurationException`                    | A migration finding a table of its name without its columns, or a migration adding user columns not finding a users table                                                                                                                                                                                                  | Migrating                                                   |
+| `FacadeConfigurationException`                   | A method configuring a fortress called on the facade, like `Guardian::layout('admin')`                                                                                                                                                                                                                                     | Called                                                      |
+
+`Guardian::forgetUser()` given a user that was never saved throws an `UnsavedUserException`.
+
+The errors of the forms are the exception: they extend Laravel's `ValidationException`, to show under their field (`LoginException`, `RegistrationException`, `PasswordResetException`, `PasswordConfirmationException` and `PasswordChangeException`). Of those, only `PasswordConfirmationException` and `PasswordChangeException` can be extended, for the plugins:
+
+- Their factories return the class they are called on, with the message under `password` (`PasswordChangeException::rateLimited($seconds, $field)` takes another field, like `current_password`).
+- A refusal for a password not confirmed recently extends `PasswordConfirmationException`, so `Guardian::redirectToPasswordConfirmation()` takes it.
+
+The other concrete exceptions are `final`.
 
 ## Configuration
 

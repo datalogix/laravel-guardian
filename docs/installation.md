@@ -22,11 +22,9 @@ Inertia front-end, `inertiajs/inertia-laravel` 2 or 3 (the bundled pages need `@
 composer require inertiajs/inertia-laravel
 ```
 
-Then choose it (`GUARDIAN_FRAMEWORK=inertia`, or `->inertia()` on a fortress), add your `HandleInertiaRequests` middleware to the fortress and publish the pages (`php artisan vendor:publish --tag=guardian-inertia-vue`, or `guardian-inertia-react`). This assumes Inertia is already set up in the app (root view and client entry). See [Front-ends](fortresses.md#front-ends).
+Then choose it, add your `HandleInertiaRequests` middleware to the fortress and publish the pages: see [Front-ends](fortresses.md#front-ends).
 
-The bundled Livewire views are built with [`datalogix/tallkit`](https://github.com/datalogix/tallkit) when it is installed, and in plain Blade, styled with Tailwind like the Inertia pages, otherwise. Guardian needs tallkit 1.2 or later (`composer require datalogix/tallkit`; with an older one installed, Composer refuses to install Guardian). Publish them (`php artisan vendor:publish --tag=guardian-views`) to write your own.
-
-Without tallkit, the plain Blade views, in the package, need your Tailwind build: add `@source "../../vendor/datalogix/laravel-guardian*/**/*.blade.php";` to your CSS, publish the config (`php artisan vendor:publish --tag=guardian-config`), set `livewire.assets` to its entry point, like `['resources/css/app.css']`, and build your assets (`npm install && npm run build`, or keep `npm run dev` running; until then the pages show unstyled). See [Front-ends](fortresses.md#front-ends).
+With Livewire, the bundled views are built with [`datalogix/tallkit`](https://github.com/datalogix/tallkit) 1.2 or later when it is installed (`composer require datalogix/tallkit`; with an older one installed, Composer refuses to install Guardian). Without it, they are plain Blade views that need your Tailwind build: see [Front-ends](fortresses.md#front-ends).
 
 ## Quick start
 

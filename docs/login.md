@@ -4,17 +4,33 @@ The limits of logging in, and how accounts are made: registration and e-mail ver
 
 ## Failed attempts
 
-Each IP address gets 5 attempts a minute on each identifier (`login(maxAttempts: 10)` to change it), and 10 times that whatever the identifier, so one password tried on many accounts is stopped too. A login with the right password, even one the fortress keeps out or that still waits on an authentication step, starts the count of its identifier over and gives its attempt back to the address (only that one: the others still count). Registration and the password reset pages have the same cap per IP, 10 times their own limit; registration also counts the e-mail asked apart from the identifier like an identifier, so one e-mail cannot be tried under identifier after identifier. To also stop an attack spread over many addresses, limit the failed attempts on each account within an hour (`accountDecaySeconds` changes it, at least 1 second, or a `LoginConfigurationException` is thrown):
+Each IP address gets 5 attempts a minute on each identifier (`login(maxAttempts: 10)` to change it, see [the options of each feature](fortresses.md#options-of-each-feature)), and 10 times that whatever the identifier, so one password tried on many accounts is stopped too.
+
+- A login with the right password, even one the fortress keeps out or that still waits on an authentication step, starts the count of its identifier over and gives its attempt back to the address (only that one: the others still count).
+- Registration and the password reset pages have the same cap per IP, 10 times their own limit.
+- Registration also counts the e-mail asked apart from the identifier like an identifier, so one e-mail cannot be tried under identifier after identifier.
+
+### Pausing an account
+
+To also stop an attack spread over many addresses, limit the failed attempts on each account within an hour (`accountDecaySeconds` changes it, at least 1 second, or a `LoginConfigurationException` is thrown):
 
 ```php
 Fortress::make()->basic()->login(maxAttemptsPerAccount: 50, accountDecaySeconds: 1800);
 ```
 
-The attempts count against the identifier typed and, when it finds an account, however it is spelled, against that account too. Once reached, logging in to that account with its password pauses until that time ends (fortresses of the same users and guard share it, so those with a login page must all pause accounts, with the same `maxAttemptsPerAccount` and `accountDecaySeconds`, or a `LoginConfigurationException` is thrown on booting), and the `AccountEvent::LoginPaused` [security event](users.md#security-events) is recorded. Resetting or changing the password ends the pause, and the message of the pause says so when the fortress has `passwordReset()`. It is off by default: anyone who knows an identifier could pause it. Logging in with a link or a provider still works meanwhile. Like every limit of Guardian but those of its route middleware, `Http\Middleware\ThrottleRequests` (the e-mail verification link, and `logout()` when limited), reaching it dispatches Laravel's `Lockout` event. Both count on `guardian.cache_store`. The count lives in `Support\Security\AccountLoginLimiter`, made through the container: bind another to count another way.
+It is off by default: anyone who knows an identifier could pause it.
+
+- The attempts count against the identifier typed and, when it finds an account, however it is spelled, against that account too.
+- Once reached, logging in to that account with its password pauses until that time ends, and the `AccountEvent::LoginPaused` [security event](users.md#security-events) is recorded. Logging in with a link or a provider still works meanwhile.
+- Resetting or changing the password ends the pause, and the message of the pause says so when the fortress has `passwordReset()`.
+- Fortresses of the same users and guard share the pause, so those with a login page must all pause accounts, with the same `maxAttemptsPerAccount` and `accountDecaySeconds`, or a `LoginConfigurationException` is thrown on booting.
+- The count lives in `Support\Security\AccountLoginLimiter`, made through the container: bind another to count another way.
+
+Both limits count on `guardian.cache_store`. Like every limit of Guardian but those of its route middleware, `Http\Middleware\ThrottleRequests` (the e-mail verification link, and `logout()` when limited), reaching one dispatches Laravel's `Lockout` event.
 
 ## Registration
 
-`product()` lets anyone make an account at `/register` (`Guardian::getRegisterUrl()`), with a name, the identifier of the fortress, an e-mail when the identifier is another column, and a password. It allows 2 attempts a minute (`registration(maxAttempts: 5)` to change it).
+`product()` lets anyone make an account at `/register` (`Guardian::getRegisterUrl()`), with a name, the identifier of the fortress, an e-mail when the identifier is another column, and a password. It allows 2 attempts a minute (`registration(maxAttempts: 5)` to change it, see [the options of each feature](fortresses.md#options-of-each-feature)).
 
 Add fields of your own with `registrationField()`: its rules, as an array, a string like `'required|string'`, or a closure `fn (Fortress $fortress)` returning either, and, to save it other than as an attribute of the user, `save`, called once the user is created, in the same transaction. They are sent under `fields.{name}`, and their inputs go in the `register.fields` slot, after the password. A field name must not be empty or have `.` or `*` (a `RegistrationConfigurationException`). The identifier, the e-mail, the password and the fields without `save` are saved whatever the `$fillable` of the model; the other attributes, like the name, follow it:
 
@@ -46,6 +62,6 @@ It is a [logged-in requirement](writing-plugins.md#logging-in), checked on every
 Route::middleware(['auth', Guardian::getAuthenticatedRequirementsMiddleware()])->group(...);
 ```
 
-The limits of the two pages are `promptMaxAttempts`, per user, and `verifyMaxAttempts` (5 a minute each).
+The limits of the two pages are `promptMaxAttempts`, per user, and `verifyMaxAttempts` (5 a minute each, see [the options of each feature](fortresses.md#options-of-each-feature)).
 
-The e-mail links to the fortress that sent it when it has a verification page and lets the user in: one whose users are of the model of the user, and that doesn't keep them out. Otherwise, like Laravel's own e-mail sent from elsewhere or one sent from the fortress of the admins to a customer, it links to the first fortress that has the page and lets the user in; when none does, to the one that sent it if it has the page, or else to the first that has it. Build the link yourself with `Guardian::getVerifyEmailUrl($user)`, `null` without the page.
+The e-mail opens the fortress that sent it, or another that lets the user in (see [links in e-mails](fortresses.md#links-in-e-mails)).
