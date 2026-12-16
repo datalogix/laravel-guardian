@@ -7,11 +7,6 @@ name: plugin
 on:
   workflow_call:
     inputs:
-      # Ignored: the tests without each optional package are variants of the plugin's datalogix.yml. Removed once
-      # no plugin passes it.
-      inertia:
-        type: boolean
-        required: false
       inertia-pages:
         description: The plugin has Inertia pages, typechecked here on the Inertia 2 clients (the js job of datalogix.yml, with js-composer, checks the Inertia 3 ones).
         type: boolean
@@ -20,11 +15,6 @@ on:
         description: The plugin has Livewire views, rendered with datalogix/tallkit (the tallkit group).
         type: boolean
         required: true
-      # Ignored: the real databases are the database input of the plugin's datalogix.yml. Removed once no plugin
-      # passes it.
-      databases:
-        type: boolean
-        required: false
 
 permissions:
   contents: read
