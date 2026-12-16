@@ -4,7 +4,7 @@ The limits of logging in, and how accounts are made: registration and e-mail ver
 
 ## Failed attempts
 
-Each IP address gets 5 attempts a minute on each identifier (`login(maxAttempts: 10)` to change it, see [the options of each feature](fortresses.md#options-of-each-feature)), and 10 times that whatever the identifier, so one password tried on many accounts is stopped too.
+Each IP address gets 5 attempts a minute on each identifier (`login(maxAttempts: 10)` to change it, see [the options of each feature](pages.md#options-of-each-feature)), and 10 times that whatever the identifier, so one password tried on many accounts is stopped too.
 
 - A login with the right password, even one the fortress keeps out or that still waits on an authentication step, starts the count of its identifier over and gives its attempt back to the address (only that one: the others still count).
 - Registration and the password reset pages have the same cap per IP, 10 times their own limit.
@@ -30,7 +30,7 @@ Both limits count on `guardian.cache_store`. Like every limit of Guardian but th
 
 ## Registration
 
-`product()` lets anyone make an account at `/register` (`Guardian::getRegisterUrl()`), with a name, the identifier of the fortress, an e-mail when the identifier is another column, and a password. It allows 2 attempts a minute (`registration(maxAttempts: 5)` to change it, see [the options of each feature](fortresses.md#options-of-each-feature)).
+`product()` lets anyone make an account at `/register` (`Guardian::getRegisterUrl()`), with a name, the identifier of the fortress, an e-mail when the identifier is another column, and a password. It allows 2 attempts a minute (`registration(maxAttempts: 5)` to change it, see [the options of each feature](pages.md#options-of-each-feature)).
 
 Add fields of your own with `registrationField()`: its rules, as an array, a string like `'required|string'`, or a closure `fn (Fortress $fortress)` returning either, and, to save it other than as an attribute of the user, `save`, called once the user is created, in the same transaction. They are sent under `fields.{name}`, and their inputs go in the `register.fields` slot, after the password. A field name must not be empty or have `.` or `*` (a `RegistrationConfigurationException`). The identifier, the e-mail, the password and the fields without `save` are saved whatever the `$fillable` of the model; the other attributes, like the name, follow it:
 
@@ -62,6 +62,6 @@ It is a [logged-in requirement](writing-plugins.md#logging-in), checked on every
 Route::middleware(['auth', Guardian::getAuthenticatedRequirementsMiddleware()])->group(...);
 ```
 
-The limits of the two pages are `promptMaxAttempts`, per user, and `verifyMaxAttempts` (5 a minute each, see [the options of each feature](fortresses.md#options-of-each-feature)).
+The limits of the two pages are `promptMaxAttempts`, per user, and `verifyMaxAttempts` (5 a minute each, see [the options of each feature](pages.md#options-of-each-feature)).
 
 The e-mail opens the fortress that sent it, or another that lets the user in (see [links in e-mails](fortresses.md#links-in-e-mails)).

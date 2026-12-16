@@ -121,7 +121,7 @@ Everything a plugin adds has a name, so the application can take it back: one of
 
 `registrationField($name, $rules, save: ...)` adds a field to the registration form, its input in the `register.fields` slot, like a checkbox to accept terms (see [registration](login.md#registration)).
 
-`authenticatedPage($page, $label, order: 100, isDangerous: false)` lists a page in the [menu of a logged-in user](users.md#pages-of-a-logged-in-user), and `withoutAuthenticatedPage($page)` removes one. A feature whose `usesAuthenticatedLayout()` returns `true` gets the [logged-in layout](fortresses.md#layouts).
+`authenticatedPage($page, $label, order: 100, isDangerous: false)` lists a page in the [menu of a logged-in user](users.md#pages-of-a-logged-in-user), and `withoutAuthenticatedPage($page)` removes one. A feature whose `usesAuthenticatedLayout()` returns `true` gets the [logged-in layout](front-ends.md#layouts).
 
 ### Logging in
 
@@ -176,7 +176,7 @@ Fortresses on the same guard must have the same steps, in the same order, as a u
 - Its page, what it posts to (the routes under its path named after its route, like `change-password.save` for `change-password`: not the other pages under it), and the exempt pages (confirming the password, the e-mail verification prompt and link, logging out) are let through, so two requirements never send the user to each other.
 - It takes `before` and `after` too (the one of Guardian is `email-verification`; placed by the rules of the steps, with an `AuthenticatedRequirementConfigurationException` for one next to a requirement the fortress doesn't have), and `withoutAuthenticatedRequirement($name)` removes one.
 
-`authenticatedMiddleware($name, $middleware)` adds middleware to the logged-in pages and the routes of `authenticatedRoutes()`, as a name or a closure returning one or a list (see [middleware](fortresses.md#middleware); `withoutAuthenticatedMiddleware($name)` removes it):
+`authenticatedMiddleware($name, $middleware)` adds middleware to the logged-in pages and the routes of `authenticatedRoutes()`, as a name or a closure returning one or a list (see [middleware](pages.md#middleware); `withoutAuthenticatedMiddleware($name)` removes it):
 
 - It comes after the logged-in requirements unless placed `before: 'authenticated-requirements'`.
 - A closure is called with the fortress when the routes are registered, returning `null` to add none, so a plugin adds one only while an option of its own is on.
@@ -217,7 +217,7 @@ For a plugin doing the rest itself, the steps of `saveNewPassword()` are there o
 
 `migration($path, when: fn (Fortress $fortress) => ...)` loads a migration while a fortress uses it, so an application only gets the tables of the features it uses. Rolling back finds only those of the fortresses that have the plugin: a plugin that wants its migrations rolled back once it is removed loads them itself while `migrate:rollback`, `migrate:reset` or `migrate:status` runs. They are published under the `guardian-migrations` tag, so one `vendor:publish --tag=guardian-migrations` brings those of every plugin: `registerPluginFiles()` of `RegistersPluginFiles` does both for `database/migrations`.
 
-`createsUsersWhen($name, $when)` tells that the fortress creates accounts while `$when` is true, so, while Laravel's listener e-mails them, a `MustVerifyEmail` model then needs the verify page of `emailVerification()` (see [what is checked on booting](fortresses.md#lifecycle)). `sendsEmailsWhen($name, $when)` tells that it e-mails users, so logging in with another identifier than the e-mail then needs an `email` column. Both are checked when the fortresses are validated.
+`createsUsersWhen($name, $when)` tells that the fortress creates accounts while `$when` is true, so, while Laravel's listener e-mails them, a `MustVerifyEmail` model then needs the verify page of `emailVerification()` (see [what is checked on booting](lifecycle.md)). `sendsEmailsWhen($name, $when)` tells that it e-mails users, so logging in with another identifier than the e-mail then needs an `email` column. Both are checked when the fortresses are validated.
 
 `loginMethod($name, fn (Model $user, Fortress $fortress) => bool)` tells that a user can log in a way of the plugin, like by a link e-mailed or a linked provider. `loginMethodsFor($user)` lists the names of the ways a user can log in, and `canLoginWithout($user, ...$names)` whether one is left without those named: check it before removing a way, so that no account is left nobody can enter. The core counts the `password` when the fortress has a password reset, or the logged-in user just confirmed with it (`passwordConfirmationMethod()` is `password`), as a user made by a plugin never knew it. `withoutLoginMethod($name)` removes one.
 

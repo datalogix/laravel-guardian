@@ -8,7 +8,7 @@ Every preset has it: users type their identifier at `/forgot-password` (`Guardia
 ->passwordReset(revealsAccounts: true)
 ```
 
-A user the fortress [keeps out](fortresses.md#who-can-log-in) is answered like an identifier without an account. On `/reset-password`, unless accounts are revealed, an unknown identifier gets the same error as a wrong or expired link. Each page limits the attempts per IP on each identifier, 3 a minute on `/forgot-password` and 5 on `/reset-password` (`forgotPasswordMaxAttempts`, `resetPasswordMaxAttempts`, see [the options of each feature](fortresses.md#options-of-each-feature)), and, 10 times that, per IP whatever the identifier. `shouldRevealAccountsOnPasswordReset()` tells whether the fortress reveals accounts.
+A user the fortress [keeps out](fortresses.md#who-can-log-in) is answered like an identifier without an account. On `/reset-password`, unless accounts are revealed, an unknown identifier gets the same error as a wrong or expired link. Each page limits the attempts per IP on each identifier, 3 a minute on `/forgot-password` and 5 on `/reset-password` (`forgotPasswordMaxAttempts`, `resetPasswordMaxAttempts`, see [the options of each feature](pages.md#options-of-each-feature)), and, 10 times that, per IP whatever the identifier. `shouldRevealAccountsOnPasswordReset()` tells whether the fortress reveals accounts.
 
 The e-mail opens the fortress that sent it, or another that lets the user in (see [links in e-mails](fortresses.md#links-in-e-mails)). For a user without a value for the identifier of the fortress, `Guardian::getResetPasswordUrl($token, $user)` throws an `IdentifierValueMissingException`. Once the password is reset, the user is sent to `Guardian::getLoginUrl()`.
 
@@ -22,7 +22,7 @@ Fortress::make()->admin()->guard('admin')->passwordReset(passwordBroker: 'admins
 
 ## Password confirmation
 
-Every preset has it too: a page at `/confirm-password` (`Guardian::getConfirmPasswordUrl()`) that asks for the password again before a sensitive action. It allows 5 attempts a minute per user, from any IP address (`passwordConfirmation(maxAttempts: 10)` to change it, see [the options of each feature](fortresses.md#options-of-each-feature)). The plugins that ask for it need it: a fortress without `passwordConfirmation()` that enables one of them throws a `PasswordConfirmationConfigurationException` when the fortresses are validated.
+Every preset has it too: a page at `/confirm-password` (`Guardian::getConfirmPasswordUrl()`) that asks for the password again before a sensitive action. It allows 5 attempts a minute per user, from any IP address (`passwordConfirmation(maxAttempts: 10)` to change it, see [the options of each feature](pages.md#options-of-each-feature)). The plugins that ask for it need it: a fortress without `passwordConfirmation()` that enables one of them throws a `PasswordConfirmationConfigurationException` when the fortresses are validated.
 
 To ask for it on your own routes, use `Guardian::getPasswordConfirmationMiddleware()`. It returns `Datalogix\Guardian\Http\Middleware\RequirePassword:<fortress id>`, which sends users who haven't confirmed recently to the page of that fortress (a JSON request gets a 423, as with Laravel's `password.confirm`), or `null` without `passwordConfirmation()`:
 

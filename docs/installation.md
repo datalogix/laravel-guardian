@@ -22,9 +22,9 @@ Inertia front-end, `inertiajs/inertia-laravel` 2 or 3 (the bundled pages need `@
 composer require inertiajs/inertia-laravel
 ```
 
-Then choose it, add your `HandleInertiaRequests` middleware to the fortress and publish the pages: see [Front-ends](fortresses.md#front-ends).
+Then choose it, add your `HandleInertiaRequests` middleware to the fortress and publish the pages: see [Front-ends](front-ends.md).
 
-With Livewire, the bundled views are built with [`datalogix/tallkit`](https://github.com/datalogix/tallkit) 1.2 or later when it is installed (`composer require datalogix/tallkit`; with an older one installed, Composer refuses to install Guardian). Without it, they are plain Blade views that need your Tailwind build: see [Front-ends](fortresses.md#front-ends).
+With Livewire, the bundled views are built with [`datalogix/tallkit`](https://github.com/datalogix/tallkit) 1.2 or later when it is installed (`composer require datalogix/tallkit`; with an older one installed, Composer refuses to install Guardian). Without it, they are plain Blade views that need your Tailwind build: see [Front-ends](front-ends.md).
 
 ## Quick start
 
