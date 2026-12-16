@@ -15,13 +15,19 @@ jobs:
     uses: datalogix/workflows/.github/workflows/package.yml@v2
     secrets: inherit
     # The lowest versions composer.json allows, so prefer-lowest tests the minimums it declares.
+    # Both front-ends are optional: the variants run the tests without each of them (and without both, where a
+    # fortress with features can't boot, so only the unit tests and the headless fortress), on the newest and the
+    # lowest combination, and with the newest inertia-laravel 2.x (prefer-lowest installs the lowest 2.x and
+    # prefer-stable the newest 3.x). The real databases, where unique violations, column order and row locks behave
+    # their own way, run once each, on the newest combination.
     with:
       laravel: '["^12.71", "^13.40"]'
-      exclude: |
+      database: '["sqlite", "mysql", "mariadb", "postgres"]'
+      database-on: newest
+      variants: |
         [
-          {"laravel": "^13.40", "php": "8.2"},
-          {"laravel": "^12.71", "php": "8.6"},
-          {"stability": "prefer-lowest", "php": "8.4"},
-          {"stability": "prefer-lowest", "php": "8.5"},
-          {"stability": "prefer-lowest", "php": "8.6"}
+          {"name": "no-livewire", "remove": "livewire/livewire", "args": "--exclude-group=livewire", "lowest": true},
+          {"name": "no-inertia", "remove": "inertiajs/inertia-laravel", "args": "--exclude-group=inertia", "lowest": true},
+          {"name": "no-front-end", "remove": "livewire/livewire inertiajs/inertia-laravel", "args": "--exclude-group=livewire --exclude-group=inertia tests/Unit tests/Feature/Framework/HeadlessFortressTest.php", "lowest": true},
+          {"name": "inertia-v2", "require": "inertiajs/inertia-laravel:^2.0"}
         ]
