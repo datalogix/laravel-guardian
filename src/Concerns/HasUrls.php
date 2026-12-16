@@ -4,6 +4,9 @@ namespace Datalogix\Guardian\Concerns;
 
 use Closure;
 use Datalogix\Guardian\Guardian;
+use DateInterval;
+use DateTimeInterface;
+use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Arr;
 
 /**
@@ -75,6 +78,40 @@ trait HasUrls
     public function route(string $name, mixed $parameters = [], bool $absolute = true): string
     {
         return route($this->generateRouteName($name), $parameters, $absolute);
+    }
+
+    /**
+     * A signed link to a route of the fortress (`$name` without its prefixes, as for `route()`) to send by e-mail.
+     * Without `domain()`, it is built on `app.url`, not on the host of the request, which a forged `Host` header would
+     * choose: the e-mail would carry the token to that host. With domains, on the one its links point to.
+     *
+     * @param  array<string, mixed>  $parameters
+     */
+    public function signedRoute(string $name, array $parameters = [], DateTimeInterface|DateInterval|int|null $expiration = null): string
+    {
+        return $this->emailUrlGenerator()->signedRoute($this->generateRouteName($name), $parameters, $expiration);
+    }
+
+    protected function emailUrlGenerator(): UrlGenerator
+    {
+        $generator = app(UrlGenerator::class);
+        $root = config('app.url');
+
+        if ($this->domains !== [] || ! is_string($root) || blank($root)) {
+            return $generator;
+        }
+
+        // A copy, so the other links of the request keep its host. Setting its request again gives it a route
+        // generator of its own: the one it shares would build on the root of the original.
+        $generator = clone $generator;
+        $generator->setRequest($generator->getRequest());
+        $generator->forceRootUrl($root);
+
+        if (is_string($scheme = parse_url($root, PHP_URL_SCHEME))) {
+            $generator->forceScheme($scheme);
+        }
+
+        return $generator;
     }
 
     /**

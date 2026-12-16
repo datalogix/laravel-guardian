@@ -12,6 +12,13 @@ test('the limits of the email verification pages are their own', function () {
     expect($fortress->getVerifyEmailFeature()->getMaxAttempts())->toBe(9);
 });
 
+test('the limit of an hour of the prompt is 10 unless given', function () {
+    expect(Fortress::make()->product()->getEmailVerificationPromptMaxAttemptsPerHour())->toBe(10);
+    expect(Fortress::make()->emailVerification(promptMaxAttemptsPerHour: 3)->emailVerification()->getEmailVerificationPromptMaxAttemptsPerHour())->toBe(3);
+    expect(Fortress::make()->emailVerification(promptMaxAttemptsPerHour: false)->getEmailVerificationPromptMaxAttemptsPerHour())->toBeFalse();
+    expect(Fortress::make()->emailVerification(promptMaxAttemptsPerHour: -1)->getEmailVerificationPromptMaxAttemptsPerHour())->toBeFalse();
+});
+
 test('configuring the email verification again keeps whether it is required', function () {
     expect(Fortress::make()->emailVerification(isRequired: false)->product()->isEmailVerificationRequired())->toBeFalse();
     expect(Fortress::make()->emailVerification()->isEmailVerificationRequired())->toBeTrue();

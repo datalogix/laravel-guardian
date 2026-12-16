@@ -8,6 +8,7 @@ use Datalogix\Guardian\Framework\Livewire\LivewireAdapter;
 use Datalogix\Guardian\Http\Middleware\Authenticate;
 use Datalogix\Guardian\Http\Middleware\AuthenticateSession;
 use Datalogix\Guardian\Http\Middleware\EnsureAuthenticatedRequirements;
+use Datalogix\Guardian\Http\Middleware\RequirePassword;
 use Datalogix\Guardian\Http\Middleware\SetUpFortress;
 use Livewire\Livewire;
 
@@ -25,4 +26,5 @@ test('the middleware livewire must keep on updates is registered', function () {
     expect($persistent)->toContain(AuthenticateSession::class);
     expect($persistent)->toContain(SetUpFortress::class);
     expect($persistent)->toContain(EnsureAuthenticatedRequirements::class);
+    expect($persistent)->toContain(RequirePassword::class);
 })->group('livewire');

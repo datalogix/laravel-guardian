@@ -10,7 +10,6 @@ use Datalogix\Guardian\Features\VerifyEmailFeature;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\URL;
 
 /**
  * @phpstan-import-type FeatureResponse from Feature
@@ -18,6 +17,8 @@ use Illuminate\Support\Facades\URL;
 trait HasEmailVerification
 {
     protected ?bool $isEmailVerificationRequired = null;
+
+    protected int|false $emailVerificationPromptMaxAttemptsPerHour = 10;
 
     protected function initializeHasEmailVerification(): void
     {
@@ -37,6 +38,8 @@ trait HasEmailVerification
     /**
      * Requires a verified e-mail unless `isRequired: false`; a fortress that never calls it requires none. Only the
      * prompt takes aliases: the verify link is signed, and a redirect from another path would not match its signature.
+     * The prompt sends the e-mail `promptMaxAttempts` times a minute per user, and `promptMaxAttemptsPerHour` times an
+     * hour (10 by default; `false`, or below 1, for no limit), so it can't flood an address.
      *
      * @param  string|Closure|array<int, string>|false|null  $promptRouteAction
      * @param  FeatureResponse  $promptResponse
@@ -58,6 +61,7 @@ trait HasEmailVerification
         string|Closure|null $verifyResponse = null,
         int|false|null $verifyMaxAttempts = null,
         ?bool $isRequired = null,
+        int|false|null $promptMaxAttemptsPerHour = null,
     ): static {
         $this->getEmailVerificationPromptFeature()->configure(
             $promptRouteAction,
@@ -80,6 +84,10 @@ trait HasEmailVerification
 
         $this->isEmailVerificationRequired = $isRequired ?? $this->isEmailVerificationRequired ?? true;
 
+        if ($promptMaxAttemptsPerHour !== null) {
+            $this->emailVerificationPromptMaxAttemptsPerHour = $promptMaxAttemptsPerHour !== false && $promptMaxAttemptsPerHour > 0 ? $promptMaxAttemptsPerHour : false;
+        }
+
         return $this;
     }
 
@@ -97,6 +105,11 @@ trait HasEmailVerification
         return $this->getEmailVerificationPromptFeature()->getUrl();
     }
 
+    public function getEmailVerificationPromptMaxAttemptsPerHour(): int|false
+    {
+        return $this->emailVerificationPromptMaxAttemptsPerHour;
+    }
+
     public function isEmailVerificationRequired(): bool
     {
         return (bool) $this->isEmailVerificationRequired;
@@ -111,14 +124,14 @@ trait HasEmailVerification
             return null;
         }
 
-        return URL::temporarySignedRoute(
-            $this->generateRouteName($this->getVerifyEmailFeature()->getRouteName()),
-            now()->addMinutes(config('auth.verification.expire', 60)),
+        return $this->signedRoute(
+            $this->getVerifyEmailFeature()->getRouteName(),
             [
                 'id' => $user->getKey(),
                 'hash' => sha1($user->getEmailForVerification()),
                 ...$parameters,
             ],
+            now()->addMinutes(config('auth.verification.expire', 60)),
         );
     }
 }

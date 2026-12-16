@@ -20,6 +20,8 @@ class PostAuthenticationFlow
     /**
      * The `context` of `$login` is kept in the session while a step is pending, for the steps and the callbacks: no
      * secrets in it. Without `$fortress`, the one of the request, or else the default one, logs the user in.
+     *
+     * @throws HttpException When the fortress keeps the user out, with a 403: nothing is left pending.
      */
     public function handle(LoginAttempt $login, ?Fortress $fortress = null): PostAuthenticationFlowResult
     {
@@ -54,14 +56,6 @@ class PostAuthenticationFlow
             || ($state['user'] ?? null) !== [$user::class, (string) $user->getAuthIdentifier()]
             || ! in_array($step, $stepNames, true)) {
             throw AuthenticationStepNotPendingException::forStep($fortress->getId(), $step);
-        }
-
-        // Blocked since logging in started. Pages that skip the middleware of the step, like Livewire's updates, end
-        // here.
-        if ($fortress->cannotAccess($user)) {
-            $this->abandon($fortress);
-
-            abort(403);
         }
 
         $state['details'] = [...$state['details'], ...$details];
@@ -121,6 +115,15 @@ class PostAuthenticationFlow
      */
     protected function run(Fortress $fortress, Authenticatable $user, array $state, ?array $stepNames = null): PostAuthenticationFlowResult
     {
+        // Here rather than in each way of logging in, like a plugin's, so none lets in a user the fortress keeps out,
+        // nor starts a step for one. Also one blocked since logging in started: pages that skip the middleware of the
+        // step, like Livewire's updates, end here.
+        if ($fortress->cannotAccess($user)) {
+            $this->abandon($fortress);
+
+            abort(403);
+        }
+
         $login = new LoginAttempt($user, $state['remember'], $state['method'], $state['context'], $state['details']);
         $steps = $fortress->getAuthenticationSteps();
         $sessionState = app(SessionState::class);

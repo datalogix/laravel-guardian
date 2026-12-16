@@ -13,7 +13,6 @@ use Datalogix\Guardian\Support\Database\UserAttributes;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\URL;
 
 /**
  * @phpstan-import-type FeatureResponse from Feature
@@ -116,8 +115,8 @@ trait HasPasswordReset
             return null;
         }
 
-        return URL::signedRoute(
-            $this->generateRouteName($this->getResetPasswordFeature()->getRouteName()),
+        return $this->signedRoute(
+            $this->getResetPasswordFeature()->getRouteName(),
             [
                 'identifier' => $this->resolveResetPasswordIdentifierValue($user),
                 'token' => $token,

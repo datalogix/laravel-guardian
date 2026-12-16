@@ -17,7 +17,7 @@ class SendVerificationEmail
      * Whether the e-mail was sent: not when the feature is off, the model lacks `MustVerifyEmail` or the e-mail is
      * already verified.
      *
-     * @throws EmailVerificationException When the limit of the prompt is reached, with its `seconds`.
+     * @throws EmailVerificationException When a limit of the prompt is reached, with its `seconds`.
      * @throws EmailVerificationConfigurationException When its model would send the e-mail but has no `notify()`.
      */
     public function __invoke(Model $user): bool
@@ -27,14 +27,24 @@ class SendVerificationEmail
             return false;
         }
 
-        // Per user from every IP: the user is known, and changing address must not reset the count.
-        return $this->throttleAction(function () use ($user): bool {
-            $this->ensureCanBeSentTo($user);
+        $onLockout = fn (int $seconds): never => throw EmailVerificationException::rateLimited($seconds);
+        $key = $this->userKey($user);
 
-            $user->sendEmailVerificationNotification();
+        // Per user from every IP: the user is known, and changing address must not reset the count. A minute's limit,
+        // then an hour's, which counts only the attempts the first lets through, so a burst doesn't use it up.
+        return $this->throttleAction(
+            fn (): bool => $this->throttleAction(function () use ($user): bool {
+                $this->ensureCanBeSentTo($user);
 
-            return true;
-        }, fn (int $seconds): never => throw EmailVerificationException::rateLimited($seconds), $this->userKey($user), Guardian::getEmailVerificationPromptFeature()->getMaxAttempts(), includeIp: false);
+                $user->sendEmailVerificationNotification();
+
+                return true;
+            }, $onLockout, "{$key}:hour", Guardian::getEmailVerificationPromptMaxAttemptsPerHour(), includeIp: false, decaySeconds: 3600),
+            $onLockout,
+            $key,
+            Guardian::getEmailVerificationPromptFeature()->getMaxAttempts(),
+            includeIp: false,
+        );
     }
 
     /**

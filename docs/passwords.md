@@ -33,6 +33,8 @@ Route::middleware(Guardian::getFortress('admin')->getPasswordConfirmationMiddlew
 
 `RequirePassword:{id}` given by hand to a fortress without `passwordConfirmation()` throws a `PasswordConfirmationConfigurationException` on the request.
 
+Livewire runs it again on each update of the components of a page, as a [persistent middleware](pages.md#middleware): a page left open past the confirmation sends the user to confirm the password, and back to the page after, instead of acting. Livewire only knows Guardian's class: give a subclass of it, or Laravel's `password.confirm`, to `Livewire::addPersistentMiddleware()`.
+
 A confirmation lasts `auth.password_timeout` seconds (3 hours by default). Give a route its own, in seconds, after a comma (the fortress must have `passwordConfirmation()`, or the middleware is only `,300`):
 
 ```php

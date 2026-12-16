@@ -29,8 +29,6 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Console\AboutCommand;
-use Illuminate\Foundation\Http\Kernel as FoundationHttpKernel;
-use Illuminate\Http\Middleware\TrustHosts;
 use Illuminate\Log\Context\Repository as Context;
 use Illuminate\Support\Facades\Context as ContextFacade;
 use Illuminate\Support\Facades\Event;
@@ -264,6 +262,8 @@ class GuardianServiceProvider extends ServiceProvider
     {
         AboutCommand::add('Guardian', function () use ($fortresses): array {
             $rows = [];
+            $appUrl = config('app.url');
+            $appUrl = is_string($appUrl) ? $appUrl : '';
 
             foreach ($fortresses as $fortress) {
                 $location = implode(', ', [...$fortress->getDomains(), '/'.ltrim($fortress->getPath(), '/')]);
@@ -291,9 +291,11 @@ class GuardianServiceProvider extends ServiceProvider
                     $rows["Fortress {$fortress->getId()} e-mail verification"] = "<fg=yellow;options=bold>required, but {$modelClass} does not implement MustVerifyEmail</>";
                 }
 
-                // The links of its e-mails are built on the host of the request: a forged one would get their tokens.
-                if ($fortress->getDomains() === [] && $fortress->sendsEmails() && ! $this->trustsHosts()) {
-                    $rows["Fortress {$fortress->getId()} links"] = '<fg=yellow;options=bold>built on any host: give it a domain() or configure trustHosts()</>';
+                // Without a domain, the links of its e-mails are built on app.url: one left on localhost would not open.
+                if ($fortress->getDomains() === [] && $fortress->sendsEmails() && ! $this->app->isLocal() && $this->isLoopbackUrl($appUrl)) {
+                    $on = $appUrl === '' ? 'the host of the request' : $appUrl;
+
+                    $rows["Fortress {$fortress->getId()} links"] = "<fg=yellow;options=bold>e-mailed on {$on}: set APP_URL or give it a domain()</>";
                 }
             }
 
@@ -310,14 +312,13 @@ class GuardianServiceProvider extends ServiceProvider
     }
 
     /**
-     * Whether the application checks the host of its requests, with Laravel's middleware or a subclass of it.
+     * Whether `$url` has no host, or one of this machine only, like Laravel's default `http://localhost`.
      */
-    protected function trustsHosts(): bool
+    protected function isLoopbackUrl(string $url): bool
     {
-        /** @var FoundationHttpKernel $kernel */
-        $kernel = $this->app->make(HttpKernel::class);
+        $host = parse_url($url, PHP_URL_HOST);
 
-        return collect($kernel->getGlobalMiddleware())->contains(fn (mixed $middleware): bool => is_a($middleware, TrustHosts::class, true));
+        return ! is_string($host) || in_array(strtolower(trim($host, '[]')), ['localhost', '127.0.0.1', '::1'], true);
     }
 
     /**
