@@ -144,17 +144,38 @@ Guardian's plugins use the tooling of the core, with the same scripts:
 
 `composer.json` takes the core, and the plugins it depends on, from the sibling directories through path repositories whose URL is a glob, like `../{laravel-guardian}`: Composer skips a glob that matches nothing, so without those directories, as in CI, the packages come from Packagist.
 
-In CI, `.github/workflows/datalogix.yml` calls the pipeline of `datalogix/workflows` like the core's: the PHP and Laravel matrix with prefer-lowest, 100% coverage, Pint, PHPStan, Rector and the npm scripts. With pages, it passes `typecheck: false`, as the pages need the core in `vendor/`, which that job doesn't install. `.github/workflows/tests.yml` holds the rest: the typecheck of the pages on the Inertia 2 and 3 clients, the tests without each optional package (`--exclude-group`), with inertia-laravel 2, the `tallkit` group, with the tallkit version the core's `tests.yml` pins in its `TALLKIT` variable, and, for a plugin with migrations, the tests on MySQL, MariaDB and PostgreSQL. These jobs live in the core's reusable workflow, `.github/workflows/plugin.yml`, so the plugin's `tests.yml` only calls it and says what the plugin has:
+In CI, `.github/workflows/datalogix.yml` calls the pipeline of `datalogix/workflows` like the core's: the PHP and Laravel matrix with prefer-lowest, 100% coverage, Pint, PHPStan, Rector and the npm scripts. It also holds, as inputs of that pipeline:
+
+- `variants`: the tests without each optional package (`remove`, with its `--exclude-group` in `args`), on the newest and, with `lowest: true`, the lowest combination, and, for a plugin with inertia-laravel among its dev dependencies, with inertia-laravel 2 (prefer-lowest installs the lowest 2.x and prefer-stable the newest 3.x);
+- `database` and `database-on: newest`, for a plugin with migrations: the tests once on MySQL, MariaDB and PostgreSQL, on the newest combination;
+- `js-composer: true`, for a plugin with pages: the typecheck reads the core in `vendor/`, which the `js` job then installs.
+
+```yaml
+with:
+    laravel: '["^12.71", "^13.40"]'
+    js-composer: true
+    database: '["sqlite", "mysql", "mariadb", "postgres"]'
+    database-on: newest
+    variants: |
+        [
+          {"name": "no-livewire", "remove": "livewire/livewire", "args": "--exclude-group=livewire", "lowest": true},
+          {"name": "no-inertia", "remove": "inertiajs/inertia-laravel", "args": "--exclude-group=inertia", "lowest": true},
+          {"name": "no-front-end", "remove": "livewire/livewire inertiajs/inertia-laravel", "args": "--exclude-group=livewire --exclude-group=inertia tests/Unit", "lowest": true},
+          {"name": "inertia-v2", "require": "inertiajs/inertia-laravel:^2.0"}
+        ]
+```
+
+A plugin without inertia-laravel has only the `no-livewire` variant, with `tests/Unit` in its `args`, as a fortress with features can't boot without any front-end.
+
+`.github/workflows/tests.yml` holds the rest: the typecheck of the pages on the Inertia 2 clients and the `tallkit` group, with the tallkit version the core's `tests.yml` pins in its `TALLKIT` variable. These jobs live in the core's reusable workflow, `.github/workflows/plugin.yml`, so the plugin's `tests.yml` only calls it and says what the plugin has:
 
 ```yaml
 jobs:
     tests:
         uses: datalogix/laravel-guardian/.github/workflows/plugin.yml@main
         with:
-            inertia: true # inertiajs/inertia-laravel is a dev dependency: also test without it
-            inertia-pages: true # typecheck the pages on the Inertia 2 and 3 clients, test with inertia-laravel ^2.0
+            inertia-pages: true # typecheck the pages on the Inertia 2 clients
             tallkit: true # render the Livewire views with tallkit (the tallkit group)
-            databases: true # migrations: also test on MySQL, MariaDB and PostgreSQL
 ```
 
-The tests without Livewire always run. The jobs an input turns off are skipped, and the `All extra checks` job, the one for the branch protection to require, fails only if one of the others failed.
+The jobs an input turns off are skipped, and the `All extra checks` job, the one for the branch protection to require, fails only if one of the others failed.
