@@ -273,6 +273,25 @@ Record one with `$fortress->recordAccountEvent($user, PlanAccountEvent::PlanChan
 - A plugin sending one whose `isRecoverableByPasswordReset()` is false asks the user to contact you instead of resetting the password, with the button of its `action()` when it gives one.
 - A type that isn't registered is recorded all the same, but whatever reads the events back by value, like the activity plugin, shows its raw value.
 
+A plugin that tells the users of the events, like by e-mail, says which ones in `setUp()`, so others can count on it:
+
+```php
+$fortress->notifiesUsersWhen('sms', fn (AccountEventType $event, Fortress $fortress) => $this->isEnabled() && $this->sends($event));
+```
+
+`notifiesUsersOf($event)` (an `AccountEventType`, or its value, which throws a `ValueError` when no enum registered has it) tells whether any of them tells the users of the event. A plugin whose feature is safe only when the user is told of it checks it in `validate()`, which runs once every fortress and plugin is registered, so the order the plugins are added in does not matter:
+
+```php
+public function validate(Fortress $fortress): void
+{
+    if ($this->getPlansFeature()->isEnabled() && ! $fortress->notifiesUsersOf(PlanAccountEvent::PlanChanged)) {
+        throw PlansConfigurationException::planChangeNotTold($fortress->getId());
+    }
+}
+```
+
+A notifier of the same name replaces it, and `withoutUserNotification($name)` removes one.
+
 ### Identifiers
 
 What users log in with is an enum backed by strings implementing `Datalogix\Guardian\Contracts\IdentifierType`, like Guardian's `Identifier`: its value is the column of the users table, and what `identifierType('registration')` finds it by once registered (an `IdentifierConfigurationException` before, listing the values registered). A case given to `identifierType()` needs no registration:
@@ -329,7 +348,7 @@ What the plugins of Guardian use, open to any plugin:
 
 The fortress also gives what a plugin reads of it:
 
-- **Identity and users**: `getId()`, `isDefault()`, `getGuard()`, `getUserProvider()`, `getUserModelClass()` (`findUserProvider()` and `findUserModelClass()` give `null` in place of throwing, for a guard without a provider or a provider without a model), `getIdentifierType()`, `hasUser($user)` (the user is of its model and let in), `isCurrentUser($user)` (the user is the one logged in to its guard, compared by type too), `logsUsersIn()` (users can log in to it: with a password, by registering or through a `fallbackLoginUrl()`), `hasVerifiedEmail($user)` (true for a user whose model has no `MustVerifyEmail`: there is nothing to verify), `createsUsers()` and `sendsEmails()`.
+- **Identity and users**: `getId()`, `isDefault()`, `getGuard()`, `getUserProvider()`, `getUserModelClass()` (`findUserProvider()` and `findUserModelClass()` give `null` in place of throwing, for a guard without a provider or a provider without a model), `getIdentifierType()`, `hasUser($user)` (the user is of its model and let in), `isCurrentUser($user)` (the user is the one logged in to its guard, compared by type too), `logsUsersIn()` (users can log in to it: with a password, by registering or through a `fallbackLoginUrl()`), `hasVerifiedEmail($user)` (true for a user whose model has no `MustVerifyEmail`: there is nothing to verify), `createsUsers()`, `sendsEmails()` and `notifiesUsersOf($event)`.
 - **URLs and routes**: `sessionKey($suffix)` (a key of the session under the fortress, like `guardian.admin.login`), `getUrl()`, `getPath()`, `getDomains()`, `getHomeUrl()`, `getLoginOrHomeUrl()` (the login page, or else home), `generateRouteName($name)`, `route($name)` and `signedRoute($name, $parameters, $expiration)`, the signed link to e-mail, on `app.url` for a fortress without `domain()` (see [links in e-mails](fortresses.md#links-in-e-mails)).
 - **Features and plugins**: the feature of each page, `getLoginFeature()`, `getLogoutFeature()`, `getRegisterFeature()`, `getForgotPasswordFeature()`, `getResetPasswordFeature()`, `getConfirmPasswordFeature()`, `getEmailVerificationPromptFeature()` and `getVerifyEmailFeature()` (`isEnabled()` tells whether it is on; `getFeature($class)` for that of a plugin), `getFeatures()`, `findFeatureByPage($page)`, `getPlugins()` and `getAuthenticationSteps()`.
 - **Logged-in requirements**: `isRequirementExemptRoute($route)` and `isRequirementExemptUrl($url)` (the pages the logged-in requirements let through, like the password confirmation, for a middleware of a plugin that does the same), and `findUnmetAuthenticatedRequirement($user)`, the `name` and `url` of the first requirement the user hasn't met, for a custom response.
