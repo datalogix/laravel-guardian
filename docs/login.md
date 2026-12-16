@@ -62,6 +62,6 @@ It is a [logged-in requirement](writing-plugins.md#logging-in), checked on every
 Route::middleware(['auth', Guardian::getAuthenticatedRequirementsMiddleware()])->group(...);
 ```
 
-The limits of the two pages are `promptMaxAttempts`, per user, and `verifyMaxAttempts` (5 a minute each, see [the options of each feature](pages.md#options-of-each-feature)).
+The limits of the two pages are `promptMaxAttempts`, per user, and `verifyMaxAttempts` (5 a minute each, see [the options of each feature](pages.md#options-of-each-feature)). The prompt also sends the e-mail at most `promptMaxAttemptsPerHour` times an hour per user (10 by default; `false` for no limit), so it can't flood an address; the attempts the limit of a minute refuses don't count toward it. `getEmailVerificationPromptMaxAttemptsPerHour()` tells it.
 
 The e-mail opens the fortress that sent it, or another that lets the user in (see [links in e-mails](fortresses.md#links-in-e-mails)).

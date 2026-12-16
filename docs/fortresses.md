@@ -153,7 +153,7 @@ Fortress::make()->basic()->domains(['example.com', 'example.org']);
 
 `path(null)` and `domain(null)` keep the path and domains set before; `domains([])` removes the domains. Domains are kept in lower case, and `path()` without the slashes at its ends. When a fortress with `domain()` and one without share a path, a request to that domain reaches the first and other hosts the second, whatever order they were registered in.
 
-Links are built on the domain of the request, or the first one of the fortress when the host isn't one of them (see [trusting your hosts](#in-production)). A job queued during a request carries its fortress and domain, so the e-mails it sends link to the same host. `Guardian::getCurrentDomain($default)` gives that domain (the one of `setCurrentDomain()`, as for a queued job, else `$default` on the console and the host of the request otherwise).
+Links are built on the domain of the request, or the first one of the fortress when the host isn't one of them. The links e-mailed by a fortress without `domain()` are built on `app.url` instead (see [links in e-mails](#links-in-e-mails)). A job queued during a request carries its fortress and domain, so the e-mails it sends link to the same host. `Guardian::getCurrentDomain($default)` gives that domain (the one of `setCurrentDomain()`, as for a queued job, else `$default` on the console and the host of the request otherwise).
 
 After logging in, users go to the page they asked for, or to the home URL: by default the URL of the fortress, its path on the domain of the request when it is one of the fortress's, else on its first domain. Choose another one with a URL or a closure, given the fortress:
 
@@ -170,7 +170,9 @@ The links Guardian e-mails, to reset a password or to verify an e-mail, open the
 
 Otherwise, like Laravel's own e-mail sent from elsewhere, or one sent from the fortress of the admins to a customer, they open the first fortress that has the page and lets the user in. When none does, they open the one that sent them if it has the page, or else the first that has it.
 
-Build them yourself with `Guardian::getResetPasswordUrl($token, $user)` and `Guardian::getVerifyEmailUrl($user)`, `null` without the page.
+A fortress with `domain()` builds them on its domain, like its other links. One without builds them on `app.url` (`APP_URL`), not on the host of the request: a request with a forged `Host` header, asking to reset the password of someone else, would otherwise e-mail them a valid token pointing to the host of the attacker. Their scheme, port and path are those of `app.url` too, and without `app.url` they are built on the host of the request.
+
+Build them yourself with `Guardian::getResetPasswordUrl($token, $user)` and `Guardian::getVerifyEmailUrl($user)`, `null` without the page. A plugin, or the application, building a link of its own to e-mail uses `$fortress->signedRoute($name, $parameters, $expiration)`, the same way: `$name` is the name of a route of the fortress without its prefixes, as for `route()`.
 
 ## Configuration
 
@@ -241,6 +243,6 @@ Only the migrations of the plugins, and of their features, that your fortresses 
 ## In production
 
 - **Trust your proxies.** Rate limits count per IP: behind a load balancer or Cloudflare, configure `trustProxies()` in `bootstrap/app.php`, or every visitor shares the same limit.
-- **Trust your hosts.** A fortress without `domain()` builds the links of its e-mails on the host of the request, like the reset link: a request with a forged `Host` would e-mail a valid token pointing elsewhere. Configure `trustHosts()` in `bootstrap/app.php`, or give the fortress its `domain()`. `php artisan about` warns of a fortress that sends e-mails with neither.
+- **Set `APP_URL`.** A fortress without `domain()` builds the links of its e-mails, like the reset link, on `app.url` (see [links in e-mails](#links-in-e-mails)). Outside the local environment, `php artisan about` warns of a fortress that sends e-mails while `app.url` is unset or points to this machine (`localhost`, `127.0.0.1`). Its other links follow the host of the request: `trustHosts()` in `bootstrap/app.php` keeps them on yours.
 - **Use a shared cache store** (redis, database...) for `guardian.cache_store`, so the rate limits hold across servers.
 - **Morph map.** The tables of the plugins keep the morph alias of the user model (`Relation::morphMap()`), or its class name without one. Add an alias before renaming or moving a user model, so its rows follow it.

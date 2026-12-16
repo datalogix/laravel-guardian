@@ -6,6 +6,7 @@ use Datalogix\Guardian\Framework\FrameworkResolver;
 use Datalogix\Guardian\Http\Middleware\Authenticate;
 use Datalogix\Guardian\Http\Middleware\AuthenticateSession;
 use Datalogix\Guardian\Http\Middleware\EnsureAuthenticatedRequirements;
+use Datalogix\Guardian\Http\Middleware\RequirePassword;
 use Datalogix\Guardian\Http\Middleware\SetUpFortress;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
@@ -34,13 +35,15 @@ class LivewireServiceProvider extends ServiceProvider
         );
 
         if ($this->app->make(LivewireAdapter::class)->isInstalled()) {
-            // So a page opened before the session was logged out elsewhere, or before a requirement came up, like
-            // new terms to accept, cannot keep acting. SetUpFortress too, as `/livewire/update` is no route of a
-            // fortress: without it an action would run on the default one, not booted.
+            // So a page opened before the session was logged out elsewhere, before a requirement came up, like new
+            // terms to accept, or before its password confirmation expired, cannot keep acting. SetUpFortress too, as
+            // `/livewire/update` is no route of a fortress: without it an action would run on the default one, not
+            // booted.
             Livewire::addPersistentMiddleware([
                 Authenticate::class,
                 AuthenticateSession::class,
                 EnsureAuthenticatedRequirements::class,
+                RequirePassword::class,
                 SetUpFortress::class,
             ]);
         }

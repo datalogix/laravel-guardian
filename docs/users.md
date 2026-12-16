@@ -87,7 +87,7 @@ Some account events change the security of an account, and are told to the user 
 - the application logs it out everywhere (`LoggedOutEverywhere`);
 - it is logged in from a device it never was, with the [devices plugin](https://github.com/datalogix/laravel-guardian-devices/blob/main/docs/devices.md) (`DeviceAccountEvent::LoggedInFromNewDevice`, recorded right after `LoggedIn`; neither kept nor told by default).
 
-They are recorded like any other (see [recording one](writing-plugins.md#account-events)), even when no plugin sends them. Without a plugin notifying the users, like the [notifications plugin](https://github.com/datalogix/laravel-guardian-notifications/blob/main/docs/notifications.md), whose fortresses `php artisan about` lists, a changed password goes unnoticed. Some add details:
+They are recorded like any other (see [recording one](writing-plugins.md#account-events)), even when no plugin sends them. Without a plugin notifying the users, like the [notifications plugin](https://github.com/datalogix/laravel-guardian-notifications/blob/main/docs/notifications.md), whose fortresses `php artisan about` lists, a changed password goes unnoticed. `$fortress->notifiesUsersOf(AccountEvent::PasswordChanged)` (or the value, `'password_changed'`) tells whether a plugin, or the application, [says it tells the users](writing-plugins.md#account-events) of one. Some add details:
 
 - `count`: the failed logins (`LoginPaused`) or the sessions the plugins logged out (`LoggedOutEverywhere`);
 - `decay_seconds`: the seconds the failed logins were counted within, told in the language of the reader, like "1 hour" (`LoginPaused`; without it or `count`, or when either isn't a whole number or `decay_seconds` isn't above 0, the lines tell no numbers);

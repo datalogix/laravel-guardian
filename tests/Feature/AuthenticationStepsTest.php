@@ -4,6 +4,7 @@ namespace Datalogix\Guardian\Tests\Feature;
 
 use Datalogix\Guardian\Actions\Login as LoginAction;
 use Datalogix\Guardian\Contracts\AuthenticationStep;
+use Datalogix\Guardian\Events\LoggedIn;
 use Datalogix\Guardian\Exceptions\AuthenticationStepConfigurationException;
 use Datalogix\Guardian\Exceptions\AuthenticationStepNotPendingException;
 use Datalogix\Guardian\Fortress;
@@ -16,6 +17,7 @@ use Datalogix\Guardian\Testing\Fixtures\Admin;
 use Datalogix\Guardian\Testing\Fixtures\Steps\AcceptTermsResponse;
 use Datalogix\Guardian\Testing\Fixtures\Steps\AcceptTermsStep;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Session;
 use LogicException;
 use RuntimeException;
@@ -279,6 +281,29 @@ test('a step cannot be completed by a user blocked since logging in started', fu
 
     expect(Guardian::isAuthenticated())->toBeFalse();
     expect($flow->findPendingLogin(Guardian::getDefaultFortress()))->toBeNull();
+});
+
+test('a user the fortress keeps out is not logged in by another way of logging in', function () {
+    Event::fake([LoggedIn::class]);
+    $user = $this->createUser(['can_access' => false]);
+
+    expect(fn () => app(PostAuthenticationFlow::class)->handle(new LoginAttempt($user, method: 'passkey')))
+        ->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(403));
+
+    expect(Guardian::isAuthenticated())->toBeFalse();
+    Event::assertNotDispatched(LoggedIn::class);
+});
+
+test('no step starts for a user the fortress keeps out', function () {
+    $fortress = Guardian::getDefaultFortress()->authenticationStep('terms', AcceptTermsStep::class);
+    $user = $this->createUser(['name' => 'Needs Terms', 'can_access' => false]);
+    $flow = app(PostAuthenticationFlow::class);
+
+    expect(fn () => $flow->handle(new LoginAttempt($user)))
+        ->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(403));
+
+    expect($fortress->getAuthenticationStep('terms')->hasPendingState())->toBeFalse();
+    expect($flow->findPendingLogin($fortress))->toBeNull();
 });
 
 test('a step cannot be completed for a user of another type with the same id', function () {
