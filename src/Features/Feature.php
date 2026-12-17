@@ -194,6 +194,18 @@ abstract class Feature
             : null;
     }
 
+    /**
+     * The URL of the page to send by e-mail, on the same root as `signedRoute()` (see `Fortress::emailRoute()`).
+     *
+     * @param  array<string, mixed>  $parameters
+     */
+    public function getEmailUrl(array $parameters = []): ?string
+    {
+        return $this->isEnabled()
+            ? $this->fortress->emailRoute($this->getRouteName(), $parameters)
+            : null;
+    }
+
     public function getEndpointName(string $endpoint): string
     {
         return $this->getRouteName().'.'.$endpoint;
