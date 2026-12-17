@@ -174,6 +174,8 @@ A fortress with `domain()` builds them on its domain, like its other links. One 
 
 Build them yourself with `Guardian::getResetPasswordUrl($token, $user)` and `Guardian::getVerifyEmailUrl($user)`, `null` without the page. A plugin, or the application, building a link of its own to e-mail uses `$fortress->signedRoute($name, $parameters, $expiration)`, the same way: `$name` is the name of a route of the fortress without its prefixes, as for `route()`.
 
+The plain links of an e-mail, like the page to reset the password in a security alert, are built on the same root: `$feature->getEmailUrl($parameters)` for a page (`null` while it is off, like `getUrl()`), such as `$fortress->getForgotPasswordFeature()->getEmailUrl()`; `$fortress->emailRoute($name, $parameters)` for another route of the fortress; and `$fortress->getEmailUrl()` for the fortress itself, its login page or else its path (unlike `getUrl()`, whoever is logged in to the request isn't the reader of the e-mail). `getUrl()` and `route()` build them on the host of the request: in a queued job, which has no request, that is `app.url` too, but an e-mail sent during a request with a forged `Host` header would point to the host of the attacker.
+
 ## Configuration
 
 Most options are set per fortress (`registration()`, `passwordReset()`...). `php artisan about` lists the fortresses, with their guard, front-end, domains and path, whether it is the default, their features and plugins; then whether the migrations are loaded, published instead (`guardian.migrations` set to `false`) or none of them in use, and whether `guardian:prune` is scheduled. The global options are in the config file:

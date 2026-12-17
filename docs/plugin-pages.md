@@ -48,7 +48,7 @@ class PlanChoiceFeature extends Feature
 - The response is a `Responsable`, resolved through the container, that the page returns once done, built with `$feature->makeResponse($parameters)` (a closure given as `response` may return the class or an instance): an application replaces it with `getFeature(PlanChoiceFeature::class)->configure(response: ...)`, an option of the plugin, or a binding. Its `toResponse()` may return `null` to stay on the page, on both front-ends, like `EmailVerificationPromptResponse`. A page without a form, which never responds, returns `''` from `defaultResponse()`.
 - Routes of its own, like a file the page links to, use `Route::` with `getEndpointName('file')` as their name, so `getEndpointUrl('file')` links to them.
 
-`$fortress->getFeature(PlanChoiceFeature::class)->getUrl()` is the URL of the page, `null` while the feature is off. A plugin usually gives a helper for it, like `getPlanChoiceUrl()`.
+`$fortress->getFeature(PlanChoiceFeature::class)->getUrl()` is the URL of the page, `null` while the feature is off; `getEmailUrl()` is the one to put in an e-mail (see [links in e-mails](fortresses.md#links-in-e-mails)). A plugin usually gives a helper for it, like `getPlanChoiceUrl()`.
 
 ## Livewire
 

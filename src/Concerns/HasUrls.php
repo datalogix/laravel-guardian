@@ -92,6 +92,17 @@ trait HasUrls
         return $this->emailUrlGenerator()->signedRoute($this->generateRouteName($name), $parameters, $expiration);
     }
 
+    /**
+     * The link to a route of the fortress (`$name` without its prefixes, as for `route()`) to send by e-mail, on the
+     * same root as `signedRoute()`: `app.url` without `domain()`, else the domain its links point to.
+     *
+     * @param  array<string, mixed>  $parameters
+     */
+    public function emailRoute(string $name, array $parameters = []): string
+    {
+        return $this->emailUrlGenerator()->route($this->generateRouteName($name), $parameters);
+    }
+
     protected function emailUrlGenerator(): UrlGenerator
     {
         $generator = app(UrlGenerator::class);
@@ -203,13 +214,27 @@ trait HasUrls
             return $loginUrl;
         }
 
+        return $this->buildPathUrl(app(UrlGenerator::class));
+    }
+
+    /**
+     * The URL of the fortress to send by e-mail, on the same root as `signedRoute()`: the login page when it has one,
+     * else its path. Whoever is logged in to the request is not the one reading the e-mail.
+     */
+    public function getEmailUrl(): string
+    {
+        return $this->getLoginFeature()->getEmailUrl() ?? $this->buildPathUrl($this->emailUrlGenerator());
+    }
+
+    protected function buildPathUrl(UrlGenerator $generator): string
+    {
         $domain = $this->resolveDomain();
 
         if ($domain === null) {
-            return url($this->getPath());
+            return $generator->to($this->getPath());
         }
 
-        return rtrim(url()->formatScheme().$this->withRequestPort($domain).'/'.$this->getPath(), '/');
+        return rtrim($generator->formatScheme().$this->withRequestPort($domain).'/'.$this->getPath(), '/');
     }
 
     /**
